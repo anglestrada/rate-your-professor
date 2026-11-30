@@ -10,7 +10,7 @@ MariaDB database (`csubryp`) on Artemis.
 
 | Folder | What goes there |
 |---|---|
-| `sql/` | `tables.sql` (schema), `data.sql` (mock data), `csubryp.sql` (loads both into `csubryp`) |
+| `sql/` | `tables.sql` (schema), `data.sql` (mock data), `views.sql` (ranking views), `csubryp.sql` (loads all three into `csubryp`) |
 | `php/` | PHP pages. `includes/` for shared pieces like the connection and nav, `css/` for styles |
 | `flask_app/` | Flask app. `templates/` for HTML, `static/` for CSS, JS and images |
 | `docs/` | ER diagram and other write-ups |
@@ -126,7 +126,7 @@ your Artemis username.
 ```sh
 ssh artemis
 cd ~/ryp/sql
-(echo "SET foreign_key_checks=0;"; cat tables.sql data.sql; echo "SET foreign_key_checks=1;") | mariadb YOUR_ARTEMIS_USERNAME
+(echo "SET foreign_key_checks=0;"; cat tables.sql data.sql views.sql; echo "SET foreign_key_checks=1;") | mariadb YOUR_ARTEMIS_USERNAME
 ```
 
 Don't use `csubryp.sql` for this. Its first line is `USE csubryp`.

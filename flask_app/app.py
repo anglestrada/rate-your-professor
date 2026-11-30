@@ -3,26 +3,26 @@ import mariadb
 from flask import Flask, render_template
 from dotenv import load_dotenv
 
+from .review import bp as reviews_bp
+
 load_dotenv()
 
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY")
 
-HOST = os.getenv("DB_HOST")
-PORT = int(os.getenv("DB_PORT"))
-USER = os.getenv("DB_USER")
-PASSWORD = os.getenv("DB_PASSWORD")
-DB_NAME = os.getenv("DB_NAME")
-
+# credintials 
 def get_db():
     return mariadb.connect(
-            host=HOST,
-            port=PORT,
-            user=USER,
-            password=PASSWORD,
-            database=DB_NAME   
+        host=os.getenv("DB_HOST"),
+        port=int(os.getenv("DB_PORT")),
+        user=os.getenv("DB_USER"),
+        password=os.getenv("DB_PASSWORD"),
+        database=os.getenv("DB_NAME"),
     )
+
+
+app.register_blueprint(reviews_bp)
 
 
 @app.route("/")

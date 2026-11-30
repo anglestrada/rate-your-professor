@@ -7,9 +7,19 @@
 <body>
   <nav>
     <a href="/">Home</a>
-    <a href="/login">Log in</a>
-    <a href="/register">Register</a>
+    {% if session.user_id %}
+      <span>Logged in as {{ session.username }}</span>
+      <a href="{{ url_for('auth.logout') }}">Log out</a>
+    {% else %}
+      <a href="{{ url_for('auth.login') }}">Log in</a>
+      <a href="{{ url_for('auth.register') }}">Register</a>
+    {% endif %}
   </nav>
+
+  {# One-time messages from flash(), like "Account created" #}
+  {% for message in get_flashed_messages() %}
+    <p class="flash">{{ message }}</p>
+  {% endfor %}
 
   <main>
     {% block content %}{% endblock %}

@@ -22,10 +22,10 @@
 -- submissions are mock data, not factual evaluations of any person.
 -- All seeded email addresses use @example.com.
 --
--- Password hashes for missing original accounts are the supplied placeholders.
--- Existing account hashes are never changed. If this is a fresh database,
--- merge Danny's current hashes into the four original user rows below before
--- using the accounts to log in. New users copy user 1's current seeded hash.
+-- Every mock user shares one test password, stored here only as a bcrypt hash.
+-- The password itself is in the team chat, never in this public repo.
+-- Users 5-20 copy user 1's hash. Older databases that still have the original
+-- placeholder hashes are updated to the real one below.
 --
 -- Review/content IDs: 1-10 and 19-73. Comment/content IDs: 11-18 and 74-97.
 -- Each professor has five tagged reviews. Of the 65 reviews, 64 are visible;
@@ -179,10 +179,10 @@ WHERE NOT EXISTS (
 INSERT INTO `users` (`user_id`, `email`, `username`, `password_hash`, `class_year`, `user_type`, `user_status`, `created_at`, `last_login`)
 SELECT mock_row.`user_id`, mock_row.`email`, mock_row.`username`, mock_row.`password_hash`, mock_row.`class_year`, mock_row.`user_type`, mock_row.`user_status`, mock_row.`created_at`, mock_row.`last_login`
 FROM (
-    SELECT 1 AS `user_id`, 'aestrada@example.com' AS `email`, 'aestrada' AS `username`, '$2y$10$placeholderhashplaceholderhashplaceholderhash01' AS `password_hash`, NULL AS `class_year`, 'user' AS `user_type`, 'active' AS `user_status`, '2025-08-20 14:12:00' AS `created_at`, '2026-10-24 21:05:00' AS `last_login`
-    UNION ALL SELECT 2, 'dvillanueva@example.com', 'dvillanueva', '$2y$10$placeholderhashplaceholderhashplaceholderhash02', 'Senior', 'admin', 'active', '2025-08-15 09:00:00', '2026-10-26 07:50:00'
-    UNION ALL SELECT 3, 'mnuno@example.com', 'mnuno', '$2y$10$placeholderhashplaceholderhashplaceholderhash03', NULL, 'user', 'active', '2025-08-22 10:40:00', '2026-10-23 08:15:00'
-    UNION ALL SELECT 4, 'gcarrillo@example.com', 'gcarrillo', '$2y$10$placeholderhashplaceholderhashplaceholderhash04', NULL, 'user', 'active', '2025-09-01 16:00:00', '2026-10-20 12:00:00'
+    SELECT 1 AS `user_id`, 'aestrada@example.com' AS `email`, 'aestrada' AS `username`, '$2y$10$dNUjlZnxrGF6I4yHJaR.Vet4VH4S/nAPAuY.qSu05g8YqipY4PGSK' AS `password_hash`, NULL AS `class_year`, 'user' AS `user_type`, 'active' AS `user_status`, '2025-08-20 14:12:00' AS `created_at`, '2026-10-24 21:05:00' AS `last_login`
+    UNION ALL SELECT 2, 'dvillanueva@example.com', 'dvillanueva', '$2y$10$dNUjlZnxrGF6I4yHJaR.Vet4VH4S/nAPAuY.qSu05g8YqipY4PGSK', 'Senior', 'admin', 'active', '2025-08-15 09:00:00', '2026-10-26 07:50:00'
+    UNION ALL SELECT 3, 'mnuno@example.com', 'mnuno', '$2y$10$dNUjlZnxrGF6I4yHJaR.Vet4VH4S/nAPAuY.qSu05g8YqipY4PGSK', NULL, 'user', 'active', '2025-08-22 10:40:00', '2026-10-23 08:15:00'
+    UNION ALL SELECT 4, 'gcarrillo@example.com', 'gcarrillo', '$2y$10$dNUjlZnxrGF6I4yHJaR.Vet4VH4S/nAPAuY.qSu05g8YqipY4PGSK', NULL, 'user', 'active', '2025-09-01 16:00:00', '2026-10-20 12:00:00'
 ) AS mock_row
 WHERE NOT EXISTS (
     SELECT 1 FROM `users` AS existing_row
@@ -230,6 +230,13 @@ WHERE seed_user.user_id = 1
       SELECT 1 FROM `users` AS existing_user
       WHERE existing_user.user_id = mock_user.user_id
   );
+
+-- Databases loaded before the real test password existed still hold the
+-- placeholder hashes, which no password matches. Replace only those, so
+-- accounts with a real password (like new signups) are never touched.
+UPDATE `users`
+SET `password_hash` = '$2y$10$dNUjlZnxrGF6I4yHJaR.Vet4VH4S/nAPAuY.qSu05g8YqipY4PGSK'
+WHERE `password_hash` LIKE '$2y$10$placeholderhash%';
 
 -- Original content IDs 1-18 plus new reviews/comments 19-97.
 

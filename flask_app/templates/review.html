@@ -23,7 +23,11 @@
   <p>Score: {{ review.score }}</p>
 
   {% if not logged_in %}
-    <p><a href="/login">Log in to vote, comment, or report.</a></p>
+    <p>
+      <a href="{{ url_for('auth.login', next=url_for('reviews.review_page', review_id=review.review_id)) }}">Vote</a>
+      &middot; <a href="{{ url_for('auth.login', next=url_for('reviews.review_page', review_id=review.review_id)) }}">Reply</a>
+      &middot; <a href="{{ url_for('auth.login', next=url_for('reviews.review_page', review_id=review.review_id)) }}">Report</a>
+    </p>
   {% endif %}
 
   <h2>Comments</h2>

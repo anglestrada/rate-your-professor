@@ -77,27 +77,3 @@ def review_page(review_id):
         logged_in=logged_in(),
         php_url=os.getenv("PHP_URL", "").rstrip("/"),
     )
-
-# @bp.route("/review/<int:review_id>/vote", methods=["POST"])
-# def vote(review_id):
-#     if "user_id" not in session:
-#         return redirect("/login")
-
-#     value = 1 if request.form["value"] == "up" else -1
-#     db = get_db()
-#     db.execute(
-#         "INSERT INTO votes (review_id, user_id, value) VALUES (?, ?, ?)",
-#         (review_id, session["user_id"], value),
-#     )
-#     db.commit()
-#     return redirect(f"/review/{review_id}")
-
-# @bp.route("/review/<int:review_id>/reply", methods=["POST"])
-# def reply(review_id):
-#    db = get_db()
-#    db.execute(
-#        ""
-#    )
-# @bp.route("/review/<int:review_id>/report", methods=["POST"])
-# def report(review_id):
-#     db = get_db()

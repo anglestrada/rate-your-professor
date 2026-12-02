@@ -8,8 +8,6 @@ from email_validator import validate_email, EmailNotValidError
 from flask import (Blueprint, abort, flash, redirect, render_template, request,
                    session, url_for)
 
-from db import get_db
-
 bp = Blueprint("auth", __name__)
 
 # Must match the ENUM on users.class_year in sql/tables.sql
@@ -93,6 +91,8 @@ def check_email(email_address):
 
 @bp.route("/register", methods=["GET", "POST"])
 def register():
+    from .app import get_db
+
     if request.method == "POST":
         username = request.form["username"].strip()
         email = request.form["email"].strip()
@@ -153,6 +153,8 @@ def register():
 
 @bp.route("/login", methods=["GET", "POST"])
 def login():
+    from .app import get_db
+
     next_page = request.values.get("next", "")
 
     if request.method == "POST":

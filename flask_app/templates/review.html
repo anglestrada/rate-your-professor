@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}Review of {{ review.first_name }} {{ review.last_name }}{% endblock %}
+
+{% block content %}
+  {% if php_url %}
+    <p><a href="{{ php_url }}/professorpage.php?id={{ review.prof_id }}">&larr; Back to professor</a></p>
+  {% endif %}
+
+  <h1>{{ review.first_name }} {{ review.last_name }}</h1>
+  <p>{{ review.subject }} {{ review.course_number }}: {{ review.course_title }}
+     &middot; {{ review.season }} {{ review.term_year }}</p>
+
+  <p>Rating: {{ review.rating }}/5 &middot; Difficulty: {{ review.difficulty }}/5</p>
+
+  {% if tags %}
+    <p>Tags: {{ tags | join(", ") }}</p>
+  {% endif %}
+
+  <blockquote>{{ review.body }}</blockquote>
+  <p>By {{ review.username }} on {{ review.created_at.strftime("%b %d, %Y") }}</p>
+
+  <p>Score: {{ review.score }}</p>
+
+  {% if not logged_in %}
+    <p>
+      <a href="{{ url_for('auth.login', next=url_for('reviews.review_page', review_id=review.review_id)) }}">Vote</a>
+      &middot; <a href="{{ url_for('auth.login', next=url_for('reviews.review_page', review_id=review.review_id)) }}">Reply</a>
+      &middot; <a href="{{ url_for('auth.login', next=url_for('reviews.review_page', review_id=review.review_id)) }}">Report</a>
+    </p>
+  {% endif %}
+
+  <h2>Comments</h2>
+  {% if comments %}
+    <ul>
+      {% for comment in comments %}
+        <li>
+          <p><strong>{{ comment.username }}</strong> &middot; {{ comment.created_at.strftime("%b %d, %Y") }}</p>
+          <p>{{ comment.body }}</p>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>No comments yet.</p>
+  {% endif %}
+{% endblock %}

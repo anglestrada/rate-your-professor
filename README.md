@@ -115,6 +115,32 @@ again in each new terminal.
 
 To stop the tunnel: `pkill -f "ssh -f -N artemis-tunnel"`.
 
+## Review page tests
+
+`/review/<id>` is public. Logged-out visitors can follow Vote, Reply or Report
+to the login page and return to the review after signing in. Saving those
+actions is handled by the separate voting, comments and reporting issues.
+`get_db()` stays in `flask_app/app.py`; the auth and review routes import it
+inside their handlers to avoid circular imports during startup.
+
+The integration tests require a real, isolated MariaDB server. They create a
+unique `ryp_review_test_...` database, load `sql/tables.sql`, add test fixtures
+and drop that database afterward. The test account needs permission to create
+and drop databases. The tests do not use `DB_NAME` or the shared `csubryp` data.
+
+With your virtual environment active, point them at your local test server:
+
+```sh
+REVIEW_TEST_DB_HOST=127.0.0.1 REVIEW_TEST_DB_PORT=33307 \
+REVIEW_TEST_DB_USER=root \
+python -m unittest discover -s tests -v
+```
+
+Set `REVIEW_TEST_DB_PASSWORD` in your environment if your test server requires
+a password. Without `REVIEW_TEST_DB_HOST`, these tests are skipped. They check
+public review details, hidden/removed/missing reviews, visible comments, vote
+totals, empty results, optional PHP links and the login round trip.
+
 ## Working with the database
 
 **`csubryp` is shared.** `tables.sql` starts by dropping every table, so

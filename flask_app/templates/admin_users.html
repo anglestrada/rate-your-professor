@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+
+{% block title %}Manage users{% endblock %}
+
+{% block content %}
+  <h1>Manage users</h1>
+
+  <form method="get">
+    <input name="q" value="{{ q }}" placeholder="Username or email">
+    <select name="status">
+      <option value="">Any status</option>
+      {% for s in statuses %}
+        <option value="{{ s }}" {% if s == status %}selected{% endif %}>{{ s }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit">Filter</button>
+  </form>
+
+  {% if not users %}
+    <p>No users match.</p>
+  {% else %}
+    <table>
+      <thead>
+        <tr><th>Username</th><th>Email</th><th>Year</th><th>Type</th>
+            <th>Joined</th><th>Last login</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {% for u in users %}
+          <tr>
+            <td>{{ u.username }}</td>
+            <td>{{ u.email }}</td>
+            <td>{{ u.class_year or '—' }}</td>
+            <td>{{ u.user_type }}</td>
+            <td>{{ u.created_at.strftime("%b %d, %Y") }}</td>
+            <td>{{ u.last_login.strftime("%b %d, %Y") if u.last_login else 'never' }}</td>
+            <td>
+              {% if u.user_type == 'admin' or u.user_id == session.user_id %}
+                {{ u.user_status }}
+              {% else %}
+                <form method="post" action="{{ url_for('users.set_status', user_id=u.user_id) }}">
+                  <input type="hidden" name="q" value="{{ q }}">
+                  <input type="hidden" name="filter" value="{{ status }}">
+                  <select name="user_status">
+                    {% for s in statuses %}
+                      <option value="{{ s }}" {% if s == u.user_status %}selected{% endif %}>{{ s }}</option>
+                    {% endfor %}
+                  </select>
+                  <button type="submit">Save</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+{% endblock %}

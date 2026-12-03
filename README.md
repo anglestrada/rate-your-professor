@@ -141,6 +141,10 @@ a password. Without `REVIEW_TEST_DB_HOST`, these tests are skipped. They check
 public review details, hidden/removed/missing reviews, visible comments, vote
 totals, empty results, optional PHP links and the login round trip.
 
+The same command also runs `tests/test_submissions.py`, which covers requesting
+a professor or course (`/submit`) and approving or rejecting requests
+(`/admin/submissions`, admins only).
+
 ## Working with the database
 
 **`csubryp` is shared.** `tables.sql` starts by dropping every table, so

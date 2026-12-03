@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% block title %}Request a professor or course{% endblock %}
+
+{% block content %}
+  <h1>Request a professor or course</h1>
+  <p>Can't find who or what you're looking for? Ask for it to be added. An
+     admin will review your request.</p>
+
+  {% if error %}
+    <p class="error">{{ error }}</p>
+  {% endif %}
+
+  {% set kind = request.form.get('submission_type', 'professor') %}
+  <form method="post">
+    <fieldset>
+      <legend>What are you requesting?</legend>
+      <label><input type="radio" name="submission_type" value="professor"
+             {% if kind == 'professor' %}checked{% endif %}> A professor</label>
+      <label><input type="radio" name="submission_type" value="course"
+             {% if kind == 'course' %}checked{% endif %}> A course</label>
+    </fieldset>
+
+    <p id="prof-field">
+      <label>Professor's full name<br>
+        <input name="prof_name" maxlength="100" value="{{ request.form.get('prof_name', '') }}"
+               placeholder="Melissa Danforth">
+      </label>
+    </p>
+
+    <p id="course-field">
+      <label>Course code<br>
+        <input name="class_code" maxlength="20" value="{{ request.form.get('class_code', '') }}"
+               placeholder="CMPS 3420">
+      </label>
+    </p>
+
+    <p>
+      <label>Department<br>
+        <select name="dept">
+          <option value="">Not sure</option>
+          {% for d in departments %}
+            <option value="{{ d.code }}" {% if request.form.get('dept') == d.code %}selected{% endif %}>
+              {{ d.code }} – {{ d.name }}
+            </option>
+          {% endfor %}
+        </select>
+      </label>
+    </p>
+
+    <button type="submit">Send request</button>
+  </form>
+
+  <script>
+    // Show only the field for the chosen type. Without JavaScript both show,
+    // and the server ignores the one that doesn't apply.
+    const radios = document.querySelectorAll('input[name="submission_type"]');
+    function update() {
+      const kind = document.querySelector('input[name="submission_type"]:checked').value;
+      document.getElementById('prof-field').hidden = kind !== 'professor';
+      document.getElementById('course-field').hidden = kind !== 'course';
+    }
+    radios.forEach(r => r.addEventListener('change', update));
+    update();
+  </script>
+{% endblock %}

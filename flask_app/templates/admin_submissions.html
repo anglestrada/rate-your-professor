@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}Pending requests{% endblock %}
+
+{% block content %}
+  <h1>Pending requests</h1>
+
+  {% if not pending %}
+    <p>No pending requests.</p>
+  {% else %}
+    <table>
+      <thead>
+        <tr><th>Type</th><th>Requested</th><th>Dept</th><th>From</th><th>Sent</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for s in pending %}
+          <tr>
+            <td>{{ s.submission_type }}</td>
+            <td>{{ s.submitted_prof_name or s.submitted_class_code }}</td>
+            <td>{{ s.submitted_dept or '—' }}</td>
+            <td>{{ s.username }}</td>
+            <td>{{ s.created_at.strftime("%b %d, %Y") }}</td>
+            <td>
+              <a href="{{ url_for('submissions.approve', submission_id=s.submission_id) }}">Approve…</a>
+              <form method="post" action="{{ url_for('submissions.reject', submission_id=s.submission_id) }}">
+                <input name="reject_reason" maxlength="255" required placeholder="Reason for rejecting">
+                <button type="submit">Reject</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+{% endblock %}

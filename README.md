@@ -144,7 +144,8 @@ totals, empty results, optional PHP links and the login round trip.
 The same command also runs `tests/test_submissions.py`, which covers requesting
 a professor or course (`/submit`) and approving or rejecting requests
 (`/admin/submissions`, admins only), and `tests/test_manage_users.py`, which
-covers suspending, banning and reactivating users (`/admin/users`).
+covers suspending, banning and reactivating users (`/admin/users`), and
+`tests/test_account_page.py` for `/account`.
 
 ## Working with the database
 

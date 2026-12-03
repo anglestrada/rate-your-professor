@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 
 from .auth import bp as auth_bp
 from .review import bp as reviews_bp
+from .submissions import bp as submissions_bp
 
 load_dotenv()
 
@@ -25,6 +26,7 @@ def get_db():
 
 app.register_blueprint(auth_bp)
 app.register_blueprint(reviews_bp)
+app.register_blueprint(submissions_bp)
 
 
 @app.route("/")

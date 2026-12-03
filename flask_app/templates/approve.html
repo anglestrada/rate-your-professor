@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}Approve request{% endblock %}
+
+{% block content %}
+  <p><a href="{{ url_for('submissions.admin_list') }}">&larr; Pending requests</a></p>
+
+  <h1>Approve: {{ sub.submitted_prof_name or sub.submitted_class_code }}</h1>
+  <p>Requested as a {{ sub.submission_type }}{% if sub.submitted_dept %} in {{ sub.submitted_dept }}{% endif %}.
+     Check the details below; this is what gets saved.</p>
+
+  {% if error %}
+    <p class="error">{{ error }}</p>
+  {% endif %}
+
+  <form method="post">
+    {% if sub.submission_type == 'professor' %}
+      <p><label>First name<br>
+        <input name="first_name" maxlength="50" required value="{{ values.first_name }}"></label></p>
+      <p><label>Last name<br>
+        <input name="last_name" maxlength="50" required value="{{ values.last_name }}"></label></p>
+      <p><label>Title (optional)<br>
+        <input name="title" maxlength="50" value="{{ values.title }}" placeholder="Associate Professor"></label></p>
+    {% else %}
+      <p><label>Subject<br>
+        <input name="subject" maxlength="10" required value="{{ values.subject }}"></label></p>
+      <p><label>Course number<br>
+        <input name="course_number" maxlength="10" required value="{{ values.course_number }}"></label></p>
+      <p><label>Course title<br>
+        <input name="title" maxlength="150" required value="{{ values.title }}" placeholder="Database Systems"></label></p>
+    {% endif %}
+
+    <p><label>Department<br>
+      <select name="dept_id" required>
+        <option value="">Choose…</option>
+        {% for d in departments %}
+          <option value="{{ d.dept_id }}" {% if values.dept_id == d.dept_id %}selected{% endif %}>
+            {{ d.code }} – {{ d.name }}
+          </option>
+        {% endfor %}
+      </select>
+    </label></p>
+
+    <button type="submit">Approve and add</button>
+  </form>
+{% endblock %}

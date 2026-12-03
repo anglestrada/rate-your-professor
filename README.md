@@ -117,9 +117,9 @@ To stop the tunnel: `pkill -f "ssh -f -N artemis-tunnel"`.
 
 ## Review tests
 
-`/review/<id>` is public. Logged-out visitors can follow Vote, Reply or Report
-to the login page and return to the review after signing in. Saving those
-actions is handled by the separate voting, comments and reporting issues.
+`/review/<id>` is public. Adding comments or replying requires login, and
+signing in returns visitors to the review or selected comment. Voting and
+reporting are handled by their separate issues.
 `get_db()` stays in `flask_app/app.py`; the auth and review routes import it
 inside their handlers to avoid circular imports during startup.
 
@@ -127,6 +127,12 @@ inside their handlers to avoid circular imports during startup.
 and selected `review_tag` rows in one transaction, then redirects to the saved
 review. A failed insert rolls back the entire submission. Form errors keep
 the entered values, and the author always comes from the logged-in session.
+
+Comments and replies share `/review/<id>/comment`. Both save their `content`
+and `comment` rows in one transaction. Replies set `parent_comment_id`, which
+must identify a visible comment on the same visible review. Replies appear
+under their parent; visible replies remain readable if a parent is moderated.
+Validation or database errors keep the text and selected parent for retry.
 
 The integration tests require a real, isolated MariaDB server. They create a
 unique `ryp_review_test_...` database, load `sql/tables.sql`, add test fixtures
@@ -148,7 +154,8 @@ public review details, hidden/removed/missing reviews, visible comments, vote
 totals, empty results, optional PHP links and the login round trip. Submission
 checks cover saved rows and tags, optional fields, invalid inputs, preserved
 form values, form tokens, and rollback after a forced failure on the second
-tag insert.
+tag insert. Comment and reply checks cover parent validation, nested display,
+login return paths, preserved form values, and forced transaction rollback.
 
 ## Working with the database
 

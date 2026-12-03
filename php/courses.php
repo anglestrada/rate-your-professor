@@ -37,7 +37,7 @@ try {
     <?php include 'includes/navbar.php'; ?>
     <main class="page">
         <?php if ($course_id != -1): $course = $courses[0]; ?>
-            <div class="breadcrumb"><span><a href="index2.php">Home</a><b>/</b></span><span><a href="courses2.php">Courses</a><b>/</b></span><span><?= htmlspecialchars($course['subject']) ?> <?= htmlspecialchars($course['course_number']) ?></span></div>
+            <div class="breadcrumb"><span><a href="index.php">Home</a><b>/</b></span><span><a href="courses.php">Courses</a><b>/</b></span><span><?= htmlspecialchars($course['subject']) ?> <?= htmlspecialchars($course['course_number']) ?></span></div>
             <section class="course-header">
                 <div class="course-icon big">▤</div>
                 <div><span class="section-kicker"><?= htmlspecialchars($course['dept_name']) ?></span>
@@ -56,12 +56,12 @@ try {
                     <article class="course-professor-card">
                         <div>
                             <?php if ($course['prof_id'] !== null): ?>
-                                <h3><a class="card-title" href="professorpage2.php?id=<?= urlencode($course['prof_id']) ?>"><?= htmlspecialchars($course['first_name']) ?> <?= htmlspecialchars($course['last_name']) ?></a></h3>
+                                <h3><a class="card-title" href="professorpage.php?id=<?= urlencode($course['prof_id']) ?>"><?= htmlspecialchars($course['first_name']) ?> <?= htmlspecialchars($course['last_name']) ?></a></h3>
                             <?php else: ?><h3>TBA</h3><?php endif; ?>
                             <p>Department: <?= htmlspecialchars($course['dept_name']) ?></p>
                             <p>Terms: <?= htmlspecialchars($course['terms'] ?? 'TBA') ?></p>
                         </div>
-                        <?php if ($course['prof_id'] !== null): ?><a class="button button-secondary" href="professorpage2.php?id=<?= urlencode($course['prof_id']) ?>">View Professor</a><?php endif; ?>
+                        <?php if ($course['prof_id'] !== null): ?><a class="button button-secondary" href="professorpage.php?id=<?= urlencode($course['prof_id']) ?>">View Professor</a><?php endif; ?>
                     </article>
                 <?php endforeach; ?>
             </div>

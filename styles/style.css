@@ -319,3 +319,455 @@ a { color:inherit; }
   .nav-links>a { text-align:left; padding:13px 4px; }
   .nav-links>a.active:after { display:none; }
   .course-professor-card { align-items:flex-start; flex-direction:column; }}
+  /* ============================================================
+   PROFESSOR DIRECTORY
+   ============================================================ */
+
+.professor-directory-page {
+    min-height: 70vh;
+}
+
+.directory-header {
+    max-width: 720px;
+    margin: 34px 0 36px;
+}
+
+.directory-header h1 {
+    margin: 6px 0 10px;
+    font-size: clamp(2rem, 4vw, 3.25rem);
+    line-height: 1.08;
+}
+
+.directory-header p {
+    margin: 0;
+    color: var(--muted);
+    line-height: 1.65;
+}
+
+.professor-directory-grid {
+    display: grid;
+    grid-template-columns: repeat(
+        auto-fill,
+        minmax(285px, 1fr)
+    );
+    gap: 16px;
+    margin-bottom: 60px;
+}
+
+.professor-directory-card {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    min-width: 0;
+    padding: 19px;
+    color: inherit;
+    text-decoration: none;
+    background: var(--surface, #fff);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    transition:
+        transform 0.18s ease,
+        box-shadow 0.18s ease,
+        border-color 0.18s ease;
+}
+
+.professor-directory-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--primary);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+}
+
+.professor-directory-copy {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.professor-directory-copy strong {
+    font-size: 1rem;
+    color: var(--text);
+}
+
+.professor-directory-copy span {
+    color: var(--text);
+    font-size: 0.9rem;
+}
+
+.professor-directory-copy small {
+    color: var(--muted);
+    font-size: 0.82rem;
+}
+
+.directory-arrow {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 1.5rem;
+}
+
+
+/* ============================================================
+   COMPACT COURSE OVERRIDE
+   ============================================================ */
+
+.compact-course-card {
+    padding-right: 2px;
+    padding-left: 2px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+}
+
+
+/* ============================================================
+   STUDENT REVIEWS
+   ============================================================ */
+
+.reviews-section {
+    margin-top: 42px;
+    margin-bottom: 60px;
+}
+
+.reviews-heading {
+    margin-bottom: 20px;
+}
+
+.reviews-heading h2 {
+    margin: 5px 0 4px;
+}
+
+.review-list {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.review-card {
+    overflow: hidden;
+    background: var(--surface, #fff);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.04);
+}
+
+.review-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 20px 22px;
+    border-bottom: 1px solid var(--line);
+}
+
+.review-card-header > div:first-child {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.review-course {
+    color: var(--text);
+    font-size: 1rem;
+    font-weight: 750;
+}
+
+.review-card-header small {
+    color: var(--muted);
+}
+
+.review-rating {
+    display: flex;
+    align-items: baseline;
+    flex-shrink: 0;
+    color: var(--primary);
+}
+
+.review-rating strong {
+    font-size: 1.75rem;
+    line-height: 1;
+}
+
+.review-rating span {
+    margin-left: 3px;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+
+/* Review statistics */
+
+.review-meta {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    background: var(--surface-soft, #f8f9fb);
+    border-bottom: 1px solid var(--line);
+}
+
+.review-meta > div {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 13px 22px;
+}
+
+.review-meta > div + div {
+    border-left: 1px solid var(--line);
+}
+
+.review-meta span {
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.review-meta strong {
+    color: var(--text);
+    font-size: 0.95rem;
+}
+
+
+/* Review text */
+
+.review-body {
+    padding: 22px;
+}
+
+.review-body p {
+    margin: 0;
+    color: var(--text);
+    line-height: 1.7;
+}
+
+
+/* ============================================================
+   COMMENTS / REPLIES
+   ============================================================ */
+
+.review-replies {
+    margin: 0 22px 20px;
+    border-top: 1px solid var(--line);
+}
+
+.review-replies > summary {
+    width: fit-content;
+    padding: 14px 0 2px;
+    color: var(--primary);
+    font-size: 0.86rem;
+    font-weight: 700;
+    cursor: pointer;
+    list-style: none;
+}
+
+.review-replies > summary::-webkit-details-marker {
+    display: none;
+}
+
+.review-replies > summary::before {
+    content: "+";
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    margin-right: 7px;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    font-size: 0.8rem;
+}
+
+.review-replies[open] > summary::before {
+    content: "−";
+}
+
+.reply-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 12px;
+}
+
+.review-comment {
+    padding: 14px 16px;
+    background: var(--surface-soft, #f8f9fb);
+    border-left: 3px solid var(--primary);
+    border-radius: 0 10px 10px 0;
+}
+
+.comment-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 7px;
+}
+
+.comment-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 25px;
+    height: 25px;
+    color: white;
+    background: var(--primary);
+    border-radius: 50%;
+    font-size: 0.7rem;
+    font-weight: 700;
+}
+
+.comment-header strong {
+    font-size: 0.82rem;
+}
+
+.review-comment > p {
+    margin: 0;
+    color: var(--text);
+    font-size: 0.9rem;
+    line-height: 1.6;
+}
+
+
+/*
+ * Nested replies.
+ *
+ * displayReplies() creates another .review-replies inside the
+ * current .review-comment, so this naturally indents deeper
+ * reply levels.
+ */
+
+.review-comment .review-replies {
+    margin: 10px 0 0 18px;
+}
+
+.review-comment .review-comment {
+    background: var(--surface, #fff);
+}
+
+
+/* ============================================================
+   RESPONSIVE
+   ============================================================ */
+
+@media (max-width: 700px) {
+
+    .professor-directory-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .review-card-header {
+        align-items: flex-start;
+    }
+
+    .review-meta {
+        grid-template-columns: 1fr;
+    }
+
+    .review-meta > div + div {
+        border-top: 1px solid var(--line);
+        border-left: 0;
+    }
+
+    .review-meta > div {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+    }
+
+    .review-comment .review-replies {
+        margin-left: 8px;
+    }
+}
+
+/* ============================================================
+   DEPARTMENT DIRECTORY
+   ============================================================ */
+
+.department-directory {
+    display: grid;
+    grid-template-columns: repeat(
+        auto-fit,
+        minmax(320px, 1fr)
+    );
+    gap: 18px;
+    margin-bottom: 60px;
+}
+
+.department-directory-card {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+
+    padding: 20px;
+
+    background: var(--surface, #fff);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+
+    transition:
+        transform 0.18s ease,
+        border-color 0.18s ease,
+        box-shadow 0.18s ease;
+}
+
+.department-directory-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--primary);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.07);
+}
+
+.department-icon {
+    width: 52px;
+    height: 52px;
+    min-width: 52px;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    font-size: 0.85rem;
+}
+
+.department-directory-info {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.department-directory-info .card-title {
+    color: var(--text);
+    font-size: 1rem;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.department-directory-info .card-title:hover {
+    color: var(--primary);
+}
+
+.department-directory-info p {
+    margin: 0;
+}
+
+
+/* Mobile */
+
+@media (max-width: 700px) {
+
+    .department-directory {
+        grid-template-columns: 1fr;
+    }
+
+    .department-directory-card {
+        flex-wrap: wrap;
+    }
+
+    .department-directory-card .button {
+        width: 100%;
+        margin-top: 5px;
+        text-align: center;
+    }
+}

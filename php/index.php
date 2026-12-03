@@ -44,75 +44,93 @@ try {
                         <div class="eyebrow"><span>CSUB</span> Student Reviews</div>
                         <h1>Find your next <em>professor</em> at CSUB.</h1>
                         <!-- <p>Search professors and courses using feedback from California State University, Bakersfield students.</p> -->
-        <form method="GET" action="index2.php" class="search-box" role="search">
-          <span class="search-icon" aria-hidden="true">
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
-          </span>
-          <input type="search" name="search" placeholder="Professor name or CMPS 2010" aria-label="Search professor or course" required>
-          <button class="button button-primary search-button" type="submit">Search</button>
-        </form>
-         <div class="quick-links"><span>Try:</span><button type="button">Jay Manibo</button><span>or</span><button type="button">CMPS 2010</button></div>
-      </div>
-      <div class="hero-art" aria-hidden="true">
-        <div class="sun"></div> <!-- <div class="campus-card"><div class="campus-stars"><span>★★★★★</span><strong>4.8</strong></div><p>Built for Roadrunners.</p><small>Find your next professor.</small></div> --> <div class="arch"><span></span><span></span><span></span></div><div class="tree tree-one"></div><div class="tree tree-two"></div>
-      </div>
-    </div>
-  </section>
-<?php else: ?>
-  <section class="page">
-    <div class="results-head">
-      <div><span class="section-kicker">Search</span><h1>Results for “<?= htmlspecialchars($search) ?>”</h1><p>Professors and courses matching your search.</p></div>
-      <form method="GET" action="index2.php" class="results-search search-box">
-        <span class="search-icon" aria-hidden="true">⌕</span>
-        <input type="search" name="search" value="<?= htmlspecialchars($search) ?>" required>
-        <button class="button button-primary search-button" type="submit">Search</button>
-      </form>
-    </div>
+                        <form method="GET" action="index.php" class="search-box" role="search">
+                            <span class="search-icon" aria-hidden="true">
+                                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <circle cx="11" cy="11" r="7"></circle>
+                                    <path d="m20 20-4-4"></path>
+                                </svg>
+                            </span>
+                            <input type="search" name="search" placeholder="Professor name or CMPS 2010" aria-label="Search professor or course" required>
+                            <button class="button button-primary search-button" type="submit">Search</button>
+                        </form>
+                        <div class="quick-links"><span>Try:</span><button type="button">Jay Manibo</button><span>or</span><button type="button">CMPS 2010</button></div>
+                    </div>
+                    <div class="hero-art" aria-hidden="true">
+                        <div class="sun"></div> <!-- <div class="campus-card"><div class="campus-stars"><span>★★★★★</span><strong>4.8</strong></div><p>Built for Roadrunners.</p><small>Find your next professor.</small></div> -->
+                        <div class="arch"><span></span><span></span><span></span></div>
+                        <div class="tree tree-one"></div>
+                        <div class="tree tree-two"></div>
+                    </div>
+                </div>
+            </section>
+        <?php else: ?>
+            <section class="page">
+                <div class="results-head">
+                    <div><span class="section-kicker">Search</span>
+                        <h1>Results for “<?= htmlspecialchars($search) ?>”</h1>
+                        <p>Professors and courses matching your search.</p>
+                    </div>
+                    <form method="GET" action="index.php" class="results-search search-box">
+                        <span class="search-icon" aria-hidden="true">⌕</span>
+                        <input type="search" name="search" value="<?= htmlspecialchars($search) ?>" required>
+                        <button class="button button-primary search-button" type="submit">Search</button>
+                    </form>
+                </div>
 
-    <section class="result-section" id="browse-professors">
-      <div class="result-title"><h2>Professors</h2><span><?= count($professors) ?></span></div>
-      <?php if (empty($professors)): ?><div class="empty-state">No professors found.</div><?php else: ?>
-      <div class="professor-list">
-        <?php foreach ($professors as $professor): ?>
-          <article class="professor-card">
-            <div class="avatar"><?= htmlspecialchars(strtoupper(substr($professor['first_name'], 0, 1) . substr($professor['last_name'], 0, 1))) ?></div>
-            <div class="professor-info">
-              <a class="card-title" href="professorpage2.php?id=<?= urlencode($professor['prof_id']) ?>"><?= htmlspecialchars($professor['first_name']) ?> <?= htmlspecialchars($professor['last_name']) ?></a>
-              <p><?= htmlspecialchars($professor['title'] ?? '') ?></p>
-              <p class="muted"><?= htmlspecialchars($professor['dept_name']) ?></p>
+                <section class="result-section" id="browse-professors">
+                    <div class="result-title">
+                        <h2>Professors</h2><span><?= count($professors) ?></span>
+                    </div>
+                    <?php if (empty($professors)): ?><div class="empty-state">No professors found.</div><?php else: ?>
+                        <div class="professor-list">
+                            <?php foreach ($professors as $professor): ?>
+                                <article class="professor-card">
+                                    <div class="avatar"><?= htmlspecialchars(strtoupper(substr($professor['first_name'], 0, 1) . substr($professor['last_name'], 0, 1))) ?></div>
+                                    <div class="professor-info">
+                                        <a class="card-title" href="professorpage.php?id=<?= urlencode($professor['prof_id']) ?>"><?= htmlspecialchars($professor['first_name']) ?> <?= htmlspecialchars($professor['last_name']) ?></a>
+                                        <p><?= htmlspecialchars($professor['title'] ?? '') ?></p>
+                                        <p class="muted"><?= htmlspecialchars($professor['dept_name']) ?></p>
+                                    </div>
+                                    <a class="button button-secondary" href="professorpage.php?id=<?= urlencode($professor['prof_id']) ?>">View Professor</a>
+                                </article>
+                            <?php endforeach; ?>
+                        </div><?php endif; ?>
+                </section>
+
+                <section class="result-section">
+                    <div class="result-title">
+                        <h2>Courses</h2><span><?= count($courses) ?></span>
+                    </div>
+                    <?php if (empty($courses)): ?><div class="empty-state">No courses found.</div><?php else: ?>
+                        <div class="course-grid">
+                            <?php foreach ($courses as $course): ?>
+                                <a class="course-card" href="courses.php?id=<?= urlencode($course['course_id']) ?>">
+                                    <span class="course-icon">▤</span><span class="course-copy"><strong><?= htmlspecialchars($course['subject']) ?> <?= htmlspecialchars($course['course_number']) ?></strong><span><?= htmlspecialchars($course['title']) ?></span><small><?= htmlspecialchars($course['dept_name']) ?></small></span><span>›</span>
+                                </a>
+                            <?php endforeach; ?>
+                        </div><?php endif; ?>
+                </section>
+            </section>
+        <?php endif; ?>
+
+        <section class="section" id="departments">
+            <div class="section-heading">
+                <div><span class="section-kicker">Explore CSUB</span>
+                    <h2>Browse Departments</h2>
+                    <p>Find professors by academic department.</p>
+                </div>
             </div>
-            <a class="button button-secondary" href="professorpage2.php?id=<?= urlencode($professor['prof_id']) ?>">View Professor</a>
-          </article>
-        <?php endforeach; ?>
-      </div><?php endif; ?>
-    </section>
+            <div class="department-grid">
+                <?php foreach ($departments as $department): ?>
+                    <a class="department-card" href="department.php?id=<?= urlencode($department['dept_id']) ?>">
+                        <span class="dept-code"><?= htmlspecialchars(strtoupper(substr($department['dept_name'], 0, 3))) ?></span><span><strong><?= htmlspecialchars($department['dept_name']) ?></strong><small>View professors</small></span><span>›</span>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+        </section>
 
-    <section class="result-section">
-      <div class="result-title"><h2>Courses</h2><span><?= count($courses) ?></span></div>
-      <?php if (empty($courses)): ?><div class="empty-state">No courses found.</div><?php else: ?>
-      <div class="course-grid">
-        <?php foreach ($courses as $course): ?>
-          <a class="course-card" href="courses2.php?id=<?= urlencode($course['course_id']) ?>">
-            <span class="course-icon">▤</span><span class="course-copy"><strong><?= htmlspecialchars($course['subject']) ?> <?= htmlspecialchars($course['course_number']) ?></strong><span><?= htmlspecialchars($course['title']) ?></span><small><?= htmlspecialchars($course['dept_name']) ?></small></span><span>›</span>
-          </a>
-        <?php endforeach; ?>
-      </div><?php endif; ?>
-    </section>
-  </section>
-<?php endif; ?>
-
-<section class="section" id="departments">
-  <div class="section-heading"><div><span class="section-kicker">Explore CSUB</span><h2>Browse Departments</h2><p>Find professors by academic department.</p></div></div>
-  <div class="department-grid">
-    <?php foreach ($departments as $department): ?>
-      <a class="department-card" href="department2.php?id=<?= urlencode($department['dept_id']) ?>">
-        <span class="dept-code"><?= htmlspecialchars(strtoupper(substr($department['dept_name'], 0, 3))) ?></span><span><strong><?= htmlspecialchars($department['dept_name']) ?></strong><small>View professors</small></span><span>›</span>
-      </a>
-    <?php endforeach; ?>
-  </div>
-</section>
-
-<!--
+        <!--
 <section class="roadrunner">
   <div class="road-icon">R</div><div><span class="section-kicker">Built for Roadrunners</span><h2>Make your next class choice with confidence.</h2><p>Explore CSUB professors, courses, ratings, and teaching history in one place.</p></div>
 </section>

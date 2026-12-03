@@ -1,10 +1,10 @@
 <?php
 $currentPage = basename($_SERVER['PHP_SELF']);
-$isHome = $currentPage === 'index2.php';
+$isHome = $currentPage === 'index.php';
 ?>
 <header class="navbar">
     <div class="nav-inner">
-        <a class="brand" href="index2.php" aria-label="CSUB Rate home">
+        <a class="brand" href="index.php" aria-label="CSUB Rate home">
             <span class="brand-mark">R</span>
             <span class="brand-copy"><strong>CSUB Rate</strong><small>Your Professor</small></span>
         </a>
@@ -12,12 +12,12 @@ $isHome = $currentPage === 'index2.php';
         <input class="nav-toggle" type="checkbox" id="nav-toggle" aria-hidden="true">
 
         <nav class="nav-links" aria-label="Primary navigation">
-            <a class="<?= $isHome ? 'active' : '' ?>" href="index2.php">Home</a>
+            <a class="<?= $isHome ? 'active' : '' ?>" href="index.php">Home</a>
             <a class="<? //= $currentPage === 'professorpage.php' ? 'active' : '' 
-                        ?>" href="professorpage2.php">Professors</a>
-            <a class="<?= $currentPage === 'courses.php' ? 'active' : '' ?>" href="courses2.php">Courses</a>
+                        ?>" href="professorpage.php">Professors</a>
+            <a class="<?= $currentPage === 'courses.php' ? 'active' : '' ?>" href="courses.php">Courses</a>
             <a class="<? //= $currentPage === 'department.php' ? 'active' : '' 
-                        ?>" href="department2.php">Departments</a>
+                        ?>" href="department.php">Departments</a>
             <div class="mobile-auth">
                 <a href="../login">Log In</a>
                 <a class="button button-primary" href="../register">Sign Up</a>
@@ -26,7 +26,7 @@ $isHome = $currentPage === 'index2.php';
 
         <?php if (!$isHome): ?>
             <div class="nav-search">
-                <form class="search-box search-box-compact" action="index2.php" method="GET" role="search">
+                <form class="search-box search-box-compact" action="index.php" method="GET" role="search">
                     <span class="search-icon" aria-hidden="true">
                         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <circle cx="11" cy="11" r="7"></circle>

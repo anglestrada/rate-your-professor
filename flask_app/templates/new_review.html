@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+
+{% block title %}Write a review{% endblock %}
+
+{% block content %}
+  <h1>Write a review</h1>
+  <p role="status">Review submissions are not available yet. Nothing entered here will be saved.</p>
+
+  {% if not teaching_options %}
+    <p>No classes are available to review yet.</p>
+  {% else %}
+    <form method="post" action="{{ url_for('reviews.new_review') }}">
+      <p>
+        <label for="teaching_id">Professor, course and term</label><br>
+        <select id="teaching_id" name="teaching_id" required>
+          <option value="">Choose a class</option>
+          {% for option in teaching_options %}
+            <option value="{{ option.teaching_id }}">{{ option.first_name }} {{ option.last_name }} — {{ option.subject }} {{ option.course_number }}: {{ option.course_title }} — {{ option.season }} {{ option.term_year }}</option>
+          {% endfor %}
+        </select>
+      </p>
+
+      <p>
+        <label for="body">Your review</label><br>
+        <textarea id="body" name="body" rows="6" required></textarea>
+      </p>
+
+      <p>
+        <label for="rating">Rating (1–5)</label>
+        <input id="rating" name="rating" type="number" min="1" max="5" step="1" required>
+        <label for="difficulty">Difficulty (1–5)</label>
+        <input id="difficulty" name="difficulty" type="number" min="1" max="5" step="1" required>
+      </p>
+
+      <p>
+        <label for="grade">Grade (optional)</label>
+        <select id="grade" name="grade">
+          <option value="">Not specified</option>
+          {% for grade in grades %}<option value="{{ grade }}">{{ grade }}</option>{% endfor %}
+        </select>
+      </p>
+
+      <p>
+        <label for="attendance">Was attendance required?</label>
+        <select id="attendance" name="attendance">
+          <option value="">Not specified</option>
+          <option value="1">Yes</option>
+          <option value="0">No</option>
+        </select>
+      </p>
+
+      <p>
+        <label for="textbook">Was a textbook required?</label>
+        <select id="textbook" name="textbook">
+          <option value="">Not specified</option>
+          <option value="1">Yes</option>
+          <option value="0">No</option>
+        </select>
+      </p>
+
+      <p>
+        <label for="would_retake">Would you take this professor again?</label>
+        <select id="would_retake" name="would_retake" required>
+          <option value="">Choose an answer</option>
+          <option value="1">Yes</option>
+          <option value="0">No</option>
+        </select>
+      </p>
+
+      <fieldset>
+        <legend>Tags (optional)</legend>
+        {% for tag in tags %}
+          <label><input type="checkbox" name="tags" value="{{ tag.tag_id }}"> {{ tag.label }}</label>
+        {% else %}
+          <p>No tags are available.</p>
+        {% endfor %}
+      </fieldset>
+
+      <p><button type="submit" disabled>Submit review</button></p>
+    </form>
+  {% endif %}
+{% endblock %}

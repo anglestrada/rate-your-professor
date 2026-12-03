@@ -7,6 +7,7 @@
 <body>
   <nav>
     <a href="/">Home</a>
+    <a href="{{ url_for('reviews.new_review') }}">Write a review</a>
     {% if session.user_id %}
       <span>Logged in as {{ session.username }}</span>
       <a href="{{ url_for('auth.logout') }}">Log out</a>

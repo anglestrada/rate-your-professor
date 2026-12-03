@@ -178,6 +178,46 @@ class ReviewPageTests(unittest.TestCase):
             "https://example.com/ryp/professorpage.php?id=1",
         )
 
+    def test_new_review_requires_login(self):
+        for method in ("GET", "POST"):
+            with self.subTest(method=method):
+                response = self.client.open("/review/new", method=method)
+                self.assertEqual(response.status_code, 302)
+                target = urlsplit(response.location)
+                self.assertEqual(target.path, "/login")
+                self.assertEqual(parse_qs(target.query)["next"], ["/review/new"])
+
+    def test_new_review_form_loads_classes_and_tags(self):
+        response = self.client.post("/login?next=/review/new", data={
+            "username": "student1", "password": "ReviewTest123!", "next": "/review/new",
+        }, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.request.path, "/review/new")
+        html = response.get_data(as_text=True)
+        self.assertIn('action="/review/new"', html)
+        self.assertIn('value="1">Test Professor — TEST 101: Test course — Fall 2026', html)
+        self.assertIn('name="tags" value="1"> Clear', html)
+        self.assertIn('name="tags" value="2"> Helpful', html)
+        self.assertIn('<button type="submit" disabled>', html)
+
+    def test_new_review_post_does_not_save_yet(self):
+        with self.client.session_transaction() as session:
+            session["user_id"] = 1
+            session["username"] = "student1"
+        cur = self.server.cursor()
+        cur.execute("SELECT COUNT(*) FROM content")
+        before = cur.fetchone()[0]
+        response = self.client.post("/review/new", data={
+            "teaching_id": "1", "body": "This must not be saved yet.",
+            "rating": "5", "difficulty": "2", "would_retake": "1", "tags": ["1"],
+        })
+        self.assertEqual(response.status_code, 501)
+        self.assertIn("Nothing entered here will be saved.", response.get_data(as_text=True))
+        self.server.rollback()  # Read a fresh snapshot after the request.
+        cur.execute("SELECT COUNT(*) FROM content")
+        self.assertEqual(cur.fetchone()[0], before)
+        cur.close()
+
 
 if __name__ == "__main__":
     unittest.main()

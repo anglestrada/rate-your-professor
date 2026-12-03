@@ -145,6 +145,12 @@ class AccountPageTests(unittest.TestCase):
         self.assertIn("You haven't commented on any reviews yet.", html)
         self.assertIn("No requests.", html)
 
+    def test_browse_link_needs_php_url(self):
+        self.assertNotIn("Browse professors", self.client.get("/login").get_data(as_text=True))
+        with patch.dict(os.environ, PHP_URL="https://example.com/ryp/"):
+            html = self.client.get("/login").get_data(as_text=True)
+        self.assertIn('<a href="https://example.com/ryp/">Browse professors</a>', html)
+
 
 if __name__ == "__main__":
     unittest.main()

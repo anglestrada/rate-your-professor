@@ -33,6 +33,11 @@ app.register_blueprint(users_bp)
 app.register_blueprint(account_bp)
 
 
+@app.context_processor
+def php_link():
+    return {"php_url": os.getenv("PHP_URL", "").rstrip("/")}
+
+
 @app.route("/")
 def test_conn():
     conn = get_db()

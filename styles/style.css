@@ -771,3 +771,45 @@ a { color:inherit; }
         text-align: center;
     }
 }
+#leaderboard .leaderboard-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin: 20px 0;
+}
+
+#leaderboard select {
+    max-width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+}
+
+#leaderboard .leaderboard-scroll {
+    overflow-x: auto;
+}
+
+#leaderboard table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+#leaderboard caption {
+    text-align: left;
+    margin-bottom: 12px;
+}
+
+#leaderboard th,
+#leaderboard td {
+    padding: 16px 12px;
+    text-align: left;
+    border-bottom: 1px solid #ddd;
+}
+
+#leaderboard .leaderboard-score {
+    font-weight: bold;
+}

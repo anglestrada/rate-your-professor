@@ -1,6 +1,18 @@
 <?php
 require_once 'config.php';
 // chk_user();
+$leaderboardDept = isset($_GET['leaderboard_dept'])
+    && $_GET['leaderboard_dept'] !== ''
+    ? filter_input(INPUT_GET, 'leaderboard_dept', FILTER_VALIDATE_INT)
+    : null;
+
+if (
+    $leaderboardDept === false ||
+    ($leaderboardDept !== null && $leaderboardDept < 1)
+) {
+    http_response_code(400);
+    exit('Invalid department ID');
+}
 try {
     $dbh = get_pdo_connection();
     $search = trim($_GET['search'] ?? '');
@@ -18,6 +30,32 @@ try {
     }
     $deptQuery = $dbh->query("SELECT dept_id, dept_name FROM department ORDER BY dept_name ASC");
     $departments = $deptQuery->fetchAll(PDO::FETCH_ASSOC);
+
+    $leaderboardSql = "
+    SELECT p.prof_id, p.first_name, p.last_name,
+           d.dept_name, s.score, s.review_count
+    FROM v_professor_score AS s
+    JOIN professor AS p ON s.prof_id = p.prof_id
+    JOIN department AS d ON p.dept_id = d.dept_id
+    WHERE s.score IS NOT NULL
+";
+
+    $leaderboardParams = [];
+
+    if ($leaderboardDept !== null) {
+        $leaderboardSql .= " AND p.dept_id = ?";
+        $leaderboardParams[] = $leaderboardDept;
+    }
+
+    $leaderboardSql .= "
+        ORDER BY s.score DESC, s.review_count DESC,
+                p.last_name, p.first_name, p.prof_id
+    ";
+
+    $leaderboardQuery = $dbh->prepare($leaderboardSql);
+    $leaderboardQuery->execute($leaderboardParams);
+    $leaderboard = $leaderboardQuery->fetchAll(PDO::FETCH_ASSOC);
+
 } catch (PDOException $e) {
     error_log($e->getMessage());
     http_response_code(500);
@@ -129,7 +167,100 @@ try {
                 <?php endforeach; ?>
             </div>
         </section>
+        <section class="section" id="leaderboard">
+            <div class="section-heading">
+                <div>
+                    <span class="section-kicker">Student Ratings</span>
+                    <h2>Professor Leaderboard</h2>
+                    <p>Explore top-scoring professors across CSUB or within a department.</p>
+                </div>
+            </div>
 
+            <form action="index.php#leaderboard"
+                method="get"
+                class="leaderboard-filter">
+
+                <?php if ($search !== ''): ?>
+                    <input type="hidden"
+                        name="search"
+                        value="<?= htmlspecialchars($search) ?>">
+                <?php endif; ?>
+
+                <label for="leaderboard-department">Department:</label>
+
+                <select name="leaderboard_dept" id="leaderboard-department">
+                    <option value="">All departments</option>
+
+                    <?php foreach ($departments as $department): ?>
+                        <option
+                            value="<?= (int)$department['dept_id'] ?>"
+                            <?= $leaderboardDept === (int)$department['dept_id']
+                                ? 'selected' : '' ?>
+                        >
+                            <?= htmlspecialchars($department['dept_name']) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+
+                <button type="submit" class="button button-primary">
+                    Show Ranking
+                </button>
+            </form>
+
+            <?php if (empty($leaderboard)): ?>
+                <p class="empty-state">
+                    No scored professors found for this selection.
+                </p>
+            <?php else: ?>
+                <div class="leaderboard-scroll">
+                    <table>
+                        <caption>
+                            <?= $leaderboardDept === null
+                                ? 'Overall ranking'
+                                : 'Ranking within the selected department' ?>
+                        </caption>
+
+                        <thead>
+                            <tr>
+                                <th scope="col">Position</th>
+                                <th scope="col">Professor</th>
+                                <th scope="col">Department</th>
+                                <th scope="col">Score</th>
+                                <th scope="col">Reviews</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            <?php foreach ($leaderboard as $position => $entry): ?>
+                                <tr>
+                                    <td><?= $position + 1 ?></td>
+
+                                    <td>
+                                        <a class="card-title"
+                                        href="professorpage.php?id=<?= (int)$entry['prof_id'] ?>">
+                                            <?= htmlspecialchars(
+                                                $entry['first_name'] . ' ' .
+                                                $entry['last_name']
+                                            ) ?>
+                                        </a>
+                                    </td>
+
+                                    <td>
+                                        <?= htmlspecialchars($entry['dept_name']) ?>
+                                    </td>
+
+                                    <td class="leaderboard-score">
+                                        <?= number_format((float)$entry['score'], 3) ?>
+                                    </td>
+
+                                    <td><?= (int)$entry['review_count'] ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+        </section>
         <!--
 <section class="roadrunner">
   <div class="road-icon">R</div><div><span class="section-kicker">Built for Roadrunners</span><h2>Make your next class choice with confidence.</h2><p>Explore CSUB professors, courses, ratings, and teaching history in one place.</p></div>

@@ -170,6 +170,90 @@ def new_review():
 
 @bp.route("/review/<int:review_id>")
 def review_page(review_id):
+    return render_review_page(review_id)
+
+
+def save_comment(db, cur, user_id, review_id, body):
+    """Save a top-level comment and its content together."""
+    db.autocommit = False
+    try:
+        cur.execute(
+            "INSERT INTO content (user_id, content_type, body) VALUES (?, 'comment', ?)",
+            (user_id, body),
+        )
+        comment_id = cur.lastrowid
+        cur.execute(
+            "INSERT INTO comment (comment_id, review_id, parent_comment_id) VALUES (?, ?, NULL)",
+            (comment_id, review_id),
+        )
+        db.commit()
+        return comment_id
+    except Exception:
+        db.rollback()
+        raise
+
+
+@bp.route("/review/<int:review_id>/comment", methods=["GET", "POST"])
+@login_required
+def new_comment(review_id):
+    from .app import get_db
+
+    # A login redirect returns here with GET, then opens the on-page form.
+    if request.method == "GET":
+        return redirect(url_for("reviews.review_page", review_id=review_id, _anchor="add-comment"))
+
+    raw_body = request.form.get("body", "")
+    body = raw_body.strip()
+    submitted_token = request.form.get("csrf_token", "")
+    expected_token = session.get("comment_csrf_token", "")
+    error = None
+    status = 400
+    db = get_db()
+    db.autocommit = False
+    cur = db.cursor(dictionary=True)
+    try:
+        cur.execute(
+            """
+            SELECT r.review_id
+            FROM review AS r
+            JOIN content AS c ON c.content_id = r.review_id
+            WHERE r.review_id = ? AND c.status = 'visible'
+            FOR UPDATE
+            """,
+            (review_id,),
+        )
+        if cur.fetchone() is None:
+            abort(404)
+
+        if not expected_token or not secrets.compare_digest(
+            submitted_token.encode("utf-8"), expected_token.encode("utf-8"),
+        ):
+            error = "Your form expired. Please reload this page and try again."
+        elif not body:
+            error = "Please write a comment."
+        elif len(body.encode("utf-8")) > 65535:
+            error = "Your comment is too long. Please shorten it."
+        else:
+            try:
+                comment_id = save_comment(db, cur, session["user_id"], review_id, body)
+            except mariadb.Error:
+                current_app.logger.exception("Failed to save a comment")
+                error = "We couldn't post your comment. Please try again."
+                status = 500
+            else:
+                session.pop("comment_csrf_token", None)
+                flash("Your comment was posted.")
+                return redirect(url_for(
+                    "reviews.review_page", review_id=review_id, _anchor=f"comment-{comment_id}",
+                ), code=303)
+    finally:
+        cur.close()
+        db.close()
+
+    return render_review_page(review_id, comment_error=error, comment_body=raw_body), status
+
+
+def render_review_page(review_id, comment_error=None, comment_body=""):
     # Import when handling a request to avoid a circular import at startup.
     from .app import get_db
 
@@ -228,6 +312,11 @@ def review_page(review_id):
     finally:
         cur.close()
         db.close()
+
+    comment_csrf_token = session.get("comment_csrf_token", "")
+    if logged_in() and not comment_csrf_token:
+        comment_csrf_token = secrets.token_urlsafe(32)
+        session["comment_csrf_token"] = comment_csrf_token
     return render_template(
         "review.html",
         review=review,
@@ -235,4 +324,7 @@ def review_page(review_id):
         comments=comments,
         logged_in=logged_in(),
         php_url=os.getenv("PHP_URL", "").rstrip("/"),
+        comment_error=comment_error,
+        comment_body=comment_body,
+        comment_csrf_token=comment_csrf_token,
     )

@@ -279,7 +279,7 @@ class ReviewPageTests(unittest.TestCase):
             ({"teaching_id": "999999"}, "Please choose a valid professor"),
             ({"body": " \n "}, "Please write a review."),
             ({"body": "x" * 65536}, "Your review is too long."),
-            ({"body": "😀" * 16384}, "Your review is too long."),
+            ({"body": "\u00e9" * 32768}, "Your review is too long."),
             ({"rating": "0"}, "Rating must be a whole number"),
             ({"rating": "6"}, "Rating must be a whole number"),
             ({"rating": "1.5"}, "Rating must be a whole number"),
@@ -316,7 +316,7 @@ class ReviewPageTests(unittest.TestCase):
     def test_new_review_rejects_missing_or_invalid_form_tokens(self):
         data = self.new_review_data()
         before = self.row_counts()
-        for token in (None, "invalid", "💥"):
+        for token in (None, "invalid", "\u00e9"):
             with self.subTest(token=token):
                 submitted = {**data, "csrf_token": token}
                 if token is None:

@@ -1,10 +1,3 @@
-"""Requests for new professors and courses (#23).
-
-Logged-in users ask for a professor or course that isn't listed yet.
-Admins approve a request, which creates the professor or course row, or
-reject it with a reason.
-"""
-
 import re
 
 import mariadb
@@ -16,10 +9,9 @@ from .auth import admin_required, login_required
 
 bp = Blueprint("submissions", __name__)
 
-# Must match the ENUM on submission.submission_type in sql/tables.sql
 TYPES = ["professor", "course"]
 
-# "CMPS 3420", "cmps3420", "CMPS-3420" -> ("CMPS", "3420")
+# CMPS 3420, cmps3420, CMPS-3420
 CLASS_CODE = re.compile(r"^\s*([A-Za-z]+)\s*-?\s*([A-Za-z0-9]+)\s*$")
 
 
@@ -31,8 +23,6 @@ def departments(cur):
 def clean(field):
     return request.form.get(field, "").strip()
 
-
-# --- Request a professor or course ------------------------------------------
 
 @bp.route("/submit", methods=["GET", "POST"])
 @login_required
@@ -90,8 +80,6 @@ def submit():
     return redirect(url_for("test_conn"))
 
 
-# --- Admin: review requests -------------------------------------------------
-
 @bp.route("/admin/submissions")
 @admin_required
 def admin_list():
@@ -119,7 +107,7 @@ def admin_list():
 
 
 def load_pending(cur, submission_id):
-    """The request, or a 404 if it doesn't exist. None if already handled."""
+    # None if it was already approved or rejected
     cur.execute("SELECT * FROM submission WHERE submission_id = ?", (submission_id,))
     sub = cur.fetchone()
     if sub is None:
@@ -130,7 +118,6 @@ def load_pending(cur, submission_id):
 
 
 def prefill(sub, depts):
-    """Best guess at the approval form's fields, from what the user typed."""
     dept_id = next((d["dept_id"] for d in depts if d["code"] == sub["submitted_dept"]), None)
     if sub["submission_type"] == "professor":
         first, _, last = sub["submitted_prof_name"].partition(" ")
@@ -196,8 +183,6 @@ def approve(submission_id):
                       (values["dept_id"], values["subject"], values["course_number"],
                        values["title"]))
 
-        # One transaction: the new row and the status change are saved
-        # together or not at all.
         try:
             cur.execute(*insert)
             cur.execute(
@@ -205,7 +190,7 @@ def approve(submission_id):
                 " WHERE submission_id = ? AND status = 'pending'",
                 (submission_id,),
             )
-            if cur.rowcount != 1:       # another admin got there first
+            if cur.rowcount != 1:  # someone else already handled it
                 conn.rollback()
                 flash("That request was already handled.")
                 return redirect(url_for("submissions.admin_list"))

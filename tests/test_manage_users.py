@@ -1,8 +1,3 @@
-"""Manage-users integration tests (#25), on a temporary database on real MariaDB.
-
-Uses the same REVIEW_TEST_DB_* settings as test_review_page.py.
-"""
-
 import os
 from pathlib import Path
 import re
@@ -77,7 +72,6 @@ class ManageUsersTests(unittest.TestCase):
     def setUp(self):
         self.client = self.app.test_client()
 
-    # --- helpers --------------------------------------------------------
 
     def add_user(self, status="active"):
         name = f"u{uuid4().hex[:8]}"
@@ -108,7 +102,6 @@ class ManageUsersTests(unittest.TestCase):
     def set_status(self, user_id, status):
         return self.client.post(f"/admin/users/{user_id}/status", data={"user_status": status})
 
-    # --- access ---------------------------------------------------------
 
     def test_only_admins_reach_the_page(self):
         target, name = self.add_user()
@@ -132,7 +125,6 @@ class ManageUsersTests(unittest.TestCase):
         self.assertIn(active, html)
         self.assertNotIn(banned, html)
 
-    # --- status changes and login --------------------------------------
 
     def test_suspended_and_banned_cannot_log_in(self):
         self.login(self.client, "admin")
@@ -167,7 +159,6 @@ class ManageUsersTests(unittest.TestCase):
         self.assertIn("/login", response.location)
         self.assertFalse(self.logged_in(other))
 
-    # --- guards ---------------------------------------------------------
 
     def test_cannot_change_yourself_or_another_admin(self):
         self.login(self.client, "admin")

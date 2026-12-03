@@ -1,9 +1,3 @@
-"""Admin user management (#25): suspend, ban or reactivate accounts.
-
-Login already refuses accounts that aren't active (auth.py). The check
-below also signs out a user who is suspended or banned while logged in.
-"""
-
 from flask import (Blueprint, abort, flash, redirect, render_template, request,
                    session, url_for)
 
@@ -11,13 +5,12 @@ from .auth import admin_required
 
 bp = Blueprint("users", __name__)
 
-# Must match the ENUM on users.user_status in sql/tables.sql
 STATUSES = ["active", "suspended", "banned"]
 
 
 @bp.before_app_request
 def sign_out_blocked_users():
-    """End the session of a user who was suspended or banned after logging in."""
+    # kick out users who get banned while logged in
     if "user_id" not in session or request.endpoint in (None, "static"):
         return None
     from .app import get_db

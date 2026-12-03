@@ -1,8 +1,3 @@
-"""Request/approve integration tests (#23), on a temporary database on real MariaDB.
-
-Uses the same REVIEW_TEST_DB_* settings as test_review_page.py.
-"""
-
 import os
 from pathlib import Path
 import re
@@ -76,7 +71,6 @@ class SubmissionTests(unittest.TestCase):
     def setUp(self):
         self.client = self.app.test_client()
 
-    # --- helpers --------------------------------------------------------
 
     def login(self, user_id):
         with self.client.session_transaction() as s:
@@ -106,7 +100,6 @@ class SubmissionTests(unittest.TestCase):
         return self.query("SELECT * FROM submission WHERE submission_id = ?",
                           (submission_id,))[0]
 
-    # --- /submit --------------------------------------------------------
 
     def test_submit_needs_login(self):
         response = self.client.get("/submit")
@@ -152,7 +145,6 @@ class SubmissionTests(unittest.TestCase):
                 self.assertIn('class="error"', response.get_data(as_text=True))
         self.assertEqual(self.query("SELECT COUNT(*) AS n FROM submission")[0]["n"], before)
 
-    # --- admin access ---------------------------------------------------
 
     def test_admin_pages_refuse_students(self):
         sid = self.add_request("professor", name="Grace Hopper")
@@ -182,7 +174,6 @@ class SubmissionTests(unittest.TestCase):
         self.assertNotIn("Already Done", html)
         self.assertIn(f"/admin/submissions/{sid}/approve", html)
 
-    # --- approve --------------------------------------------------------
 
     def test_approve_form_is_prefilled(self):
         sid = self.add_request("course", code="cmps-4910", dept=None)
@@ -256,7 +247,6 @@ class SubmissionTests(unittest.TestCase):
         self.login(ADMIN)
         self.assertEqual(self.client.get("/admin/submissions/999999/approve").status_code, 404)
 
-    # --- reject ---------------------------------------------------------
 
     def test_reject_needs_a_reason(self):
         sid = self.add_request("professor", name="Maybe Later")

@@ -4,39 +4,44 @@
 
 {% block content %}
   <h1>Write a review</h1>
-  <p role="status">Review submissions are not available yet. Nothing entered here will be saved.</p>
+  {% if errors %}
+    <ul role="alert">
+      {% for error in errors %}<li>{{ error }}</li>{% endfor %}
+    </ul>
+  {% endif %}
 
   {% if not teaching_options %}
     <p>No classes are available to review yet.</p>
   {% else %}
     <form method="post" action="{{ url_for('reviews.new_review') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <p>
         <label for="teaching_id">Professor, course and term</label><br>
         <select id="teaching_id" name="teaching_id" required>
           <option value="">Choose a class</option>
           {% for option in teaching_options %}
-            <option value="{{ option.teaching_id }}">{{ option.first_name }} {{ option.last_name }} — {{ option.subject }} {{ option.course_number }}: {{ option.course_title }} — {{ option.season }} {{ option.term_year }}</option>
+            <option value="{{ option.teaching_id }}"{% if form.get('teaching_id') == option.teaching_id|string %} selected{% endif %}>{{ option.first_name }} {{ option.last_name }} — {{ option.subject }} {{ option.course_number }}: {{ option.course_title }} — {{ option.season }} {{ option.term_year }}</option>
           {% endfor %}
         </select>
       </p>
 
       <p>
         <label for="body">Your review</label><br>
-        <textarea id="body" name="body" rows="6" required></textarea>
+        <textarea id="body" name="body" rows="6" maxlength="65535" required>{{ form.get('body', '') }}</textarea>
       </p>
 
       <p>
         <label for="rating">Rating (1–5)</label>
-        <input id="rating" name="rating" type="number" min="1" max="5" step="1" required>
+        <input id="rating" name="rating" type="number" min="1" max="5" step="1" value="{{ form.get('rating', '') }}" required>
         <label for="difficulty">Difficulty (1–5)</label>
-        <input id="difficulty" name="difficulty" type="number" min="1" max="5" step="1" required>
+        <input id="difficulty" name="difficulty" type="number" min="1" max="5" step="1" value="{{ form.get('difficulty', '') }}" required>
       </p>
 
       <p>
         <label for="grade">Grade (optional)</label>
         <select id="grade" name="grade">
           <option value="">Not specified</option>
-          {% for grade in grades %}<option value="{{ grade }}">{{ grade }}</option>{% endfor %}
+          {% for grade in grades %}<option value="{{ grade }}"{% if form.get('grade') == grade %} selected{% endif %}>{{ grade }}</option>{% endfor %}
         </select>
       </p>
 
@@ -44,8 +49,8 @@
         <label for="attendance">Was attendance required?</label>
         <select id="attendance" name="attendance">
           <option value="">Not specified</option>
-          <option value="1">Yes</option>
-          <option value="0">No</option>
+          <option value="1"{% if form.get('attendance') == '1' %} selected{% endif %}>Yes</option>
+          <option value="0"{% if form.get('attendance') == '0' %} selected{% endif %}>No</option>
         </select>
       </p>
 
@@ -53,8 +58,8 @@
         <label for="textbook">Was a textbook required?</label>
         <select id="textbook" name="textbook">
           <option value="">Not specified</option>
-          <option value="1">Yes</option>
-          <option value="0">No</option>
+          <option value="1"{% if form.get('textbook') == '1' %} selected{% endif %}>Yes</option>
+          <option value="0"{% if form.get('textbook') == '0' %} selected{% endif %}>No</option>
         </select>
       </p>
 
@@ -62,21 +67,21 @@
         <label for="would_retake">Would you take this professor again?</label>
         <select id="would_retake" name="would_retake" required>
           <option value="">Choose an answer</option>
-          <option value="1">Yes</option>
-          <option value="0">No</option>
+          <option value="1"{% if form.get('would_retake') == '1' %} selected{% endif %}>Yes</option>
+          <option value="0"{% if form.get('would_retake') == '0' %} selected{% endif %}>No</option>
         </select>
       </p>
 
       <fieldset>
         <legend>Tags (optional)</legend>
         {% for tag in tags %}
-          <label><input type="checkbox" name="tags" value="{{ tag.tag_id }}"> {{ tag.label }}</label>
+          <label><input type="checkbox" name="tags" value="{{ tag.tag_id }}"{% if tag.tag_id|string in selected_tags %} checked{% endif %}> {{ tag.label }}</label>
         {% else %}
           <p>No tags are available.</p>
         {% endfor %}
       </fieldset>
 
-      <p><button type="submit" disabled>Submit review</button></p>
+      <p><button type="submit">Submit review</button></p>
     </form>
   {% endif %}
 {% endblock %}

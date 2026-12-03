@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import bcrypt
 import mariadb
+from markupsafe import escape
 
 
 class Links(HTMLParser):
@@ -122,6 +123,36 @@ class ReviewPageTests(unittest.TestCase):
     def setUp(self):
         self.client = self.app.test_client()
 
+    def new_review_data(self, **changes):
+        with self.client.session_transaction() as session:
+            session["user_id"] = 2
+            session["username"] = "student2"
+        response = self.client.get("/review/new")
+        self.assertEqual(response.status_code, 200)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', response.get_data(as_text=True))
+        self.assertIsNotNone(token)
+        data = {
+            "csrf_token": token.group(1), "teaching_id": "1",
+            "body": "  A helpful class with clear examples.  ",
+            "rating": "5", "difficulty": "3", "grade": "A-",
+            "attendance": "0", "textbook": "1", "would_retake": "0",
+            "tags": ["1", "2"],
+        }
+        data.update(changes)
+        return data
+
+    def row_counts(self):
+        self.server.rollback()  # Read commits made by the request's connection.
+        cur = self.server.cursor()
+        cur.execute("""
+            SELECT (SELECT COUNT(*) FROM content),
+                   (SELECT COUNT(*) FROM review),
+                   (SELECT COUNT(*) FROM review_tag)
+        """)
+        counts = cur.fetchone()
+        cur.close()
+        return counts
+
     def test_public_review_details_and_score(self):
         response = self.client.get("/review/1")
         self.assertEqual(response.status_code, 200)
@@ -198,25 +229,132 @@ class ReviewPageTests(unittest.TestCase):
         self.assertIn('value="1">Test Professor — TEST 101: Test course — Fall 2026', html)
         self.assertIn('name="tags" value="1"> Clear', html)
         self.assertIn('name="tags" value="2"> Helpful', html)
-        self.assertIn('<button type="submit" disabled>', html)
+        self.assertIn('<button type="submit">Submit review</button>', html)
+        self.assertIn('name="csrf_token"', html)
 
-    def test_new_review_post_does_not_save_yet(self):
-        with self.client.session_transaction() as session:
-            session["user_id"] = 1
-            session["username"] = "student1"
+    def test_new_review_saves_all_rows_and_redirects(self):
+        data = self.new_review_data(tags=["1", "2", "1"], user_id="3")
+        before = self.row_counts()
+        response = self.client.post("/review/new", data=data)
+        self.assertEqual(response.status_code, 303)
+        review_id = int(urlsplit(response.location).path.rsplit("/", 1)[1])
+        self.assertEqual(self.row_counts(), tuple(a + b for a, b in zip(before, (1, 1, 2))))
         cur = self.server.cursor()
-        cur.execute("SELECT COUNT(*) FROM content")
-        before = cur.fetchone()[0]
-        response = self.client.post("/review/new", data={
-            "teaching_id": "1", "body": "This must not be saved yet.",
-            "rating": "5", "difficulty": "2", "would_retake": "1", "tags": ["1"],
-        })
-        self.assertEqual(response.status_code, 501)
-        self.assertIn("Nothing entered here will be saved.", response.get_data(as_text=True))
-        self.server.rollback()  # Read a fresh snapshot after the request.
-        cur.execute("SELECT COUNT(*) FROM content")
-        self.assertEqual(cur.fetchone()[0], before)
+        cur.execute("""
+            SELECT c.user_id, c.content_type, c.body, c.status,
+                   r.teaching_id, r.rating, r.difficulty, r.grade,
+                   r.attendance, r.textbook, r.would_retake
+            FROM content AS c JOIN review AS r ON r.review_id = c.content_id
+            WHERE r.review_id = ?
+        """, (review_id,))
+        self.assertEqual(cur.fetchone(), (
+            2, 'review', data['body'].strip(), 'visible', 1, 5, 3, 'A-', 0, 1, 0,
+        ))
+        cur.execute("SELECT tag_id FROM review_tag WHERE review_id = ? ORDER BY tag_id", (review_id,))
+        self.assertEqual(cur.fetchall(), [(1,), (2,)])
         cur.close()
+        page = self.client.get(response.location)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Your review was posted.", page.get_data(as_text=True))
+        self.assertIn(data["body"].strip(), page.get_data(as_text=True))
+
+    def test_new_review_accepts_no_tags_and_unspecified_optional_fields(self):
+        data = self.new_review_data(tags=[], grade="", attendance="", textbook="", would_retake="1")
+        before = self.row_counts()
+        response = self.client.post("/review/new", data=data)
+        self.assertEqual(response.status_code, 303)
+        review_id = int(urlsplit(response.location).path.rsplit("/", 1)[1])
+        self.assertEqual(self.row_counts(), tuple(a + b for a, b in zip(before, (1, 1, 0))))
+        cur = self.server.cursor()
+        cur.execute("SELECT grade, attendance, textbook, would_retake FROM review WHERE review_id = ?", (review_id,))
+        self.assertEqual(cur.fetchone(), (None, None, None, 1))
+        cur.close()
+
+    def test_new_review_rejects_invalid_values_without_inserts(self):
+        data = self.new_review_data()
+        before = self.row_counts()
+        invalid_cases = [
+            ({"teaching_id": ""}, "Please choose a valid professor"),
+            ({"teaching_id": "invalid"}, "Please choose a valid professor"),
+            ({"teaching_id": "999999"}, "Please choose a valid professor"),
+            ({"body": " \n "}, "Please write a review."),
+            ({"body": "x" * 65536}, "Your review is too long."),
+            ({"body": "😀" * 16384}, "Your review is too long."),
+            ({"rating": "0"}, "Rating must be a whole number"),
+            ({"rating": "6"}, "Rating must be a whole number"),
+            ({"rating": "1.5"}, "Rating must be a whole number"),
+            ({"difficulty": ""}, "Difficulty must be a whole number"),
+            ({"difficulty": "0"}, "Difficulty must be a whole number"),
+            ({"difficulty": "6"}, "Difficulty must be a whole number"),
+            ({"grade": "Z"}, "Please choose a valid grade"),
+            ({"attendance": "true"}, "Attendance must be Yes, No or Not specified."),
+            ({"textbook": "invalid"}, "Textbook must be Yes, No or Not specified."),
+            ({"would_retake": ""}, "Please choose whether you would take"),
+            ({"would_retake": "on"}, "Please choose whether you would take"),
+            ({"tags": ["999999"]}, "Please choose tags from the available options."),
+            ({"tags": ["invalid"]}, "Please choose tags from the available options."),
+        ]
+        for changes, message in invalid_cases:
+            with self.subTest(fields=list(changes), error=message):
+                response = self.client.post("/review/new", data={**data, **changes})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(message, response.get_data(as_text=True))
+                self.assertEqual(self.row_counts(), before)
+
+    def test_new_review_preserves_form_values_and_escapes_text_on_error(self):
+        data = self.new_review_data(body='<script>alert("review")</script>', rating="6", tags=["2"])
+        response = self.client.post("/review/new", data=data)
+        self.assertEqual(response.status_code, 400)
+        html = response.get_data(as_text=True)
+        self.assertIn(str(escape(data["body"])), html)
+        self.assertNotIn(data["body"], html)
+        self.assertIn('value="6" required', html)
+        self.assertIn('value="1" selected>Test Professor', html)
+        self.assertIn('value="A-" selected', html)
+        self.assertIn('name="tags" value="2" checked', html)
+
+    def test_new_review_rejects_missing_or_invalid_form_tokens(self):
+        data = self.new_review_data()
+        before = self.row_counts()
+        for token in (None, "invalid", "💥"):
+            with self.subTest(token=token):
+                submitted = {**data, "csrf_token": token}
+                if token is None:
+                    submitted.pop("csrf_token")
+                response = self.client.post("/review/new", data=submitted)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("Your form expired.", response.get_data(as_text=True))
+                self.assertEqual(self.row_counts(), before)
+
+    def test_new_review_rolls_back_all_rows_if_second_tag_insert_fails(self):
+        data = self.new_review_data()
+        cur = self.server.cursor()
+        cur.execute("""
+            CREATE TRIGGER reject_second_review_tag
+            BEFORE INSERT ON review_tag FOR EACH ROW
+            BEGIN
+                IF NEW.tag_id = 2 THEN
+                    SIGNAL SQLSTATE '45000'
+                    SET MESSAGE_TEXT = 'Forced second-tag failure';
+                END IF;
+            END
+        """)
+        try:
+            before = self.row_counts()
+            with self.assertLogs(self.app.logger, level="ERROR"):
+                response = self.client.post("/review/new", data=data)
+            self.assertEqual(response.status_code, 500)
+            html = response.get_data(as_text=True)
+            self.assertIn("We couldn&#39;t save your review. Please try again.", html)
+            self.assertNotIn("Forced second-tag failure", html)
+            self.assertIn(data["body"], html)
+            self.assertEqual(self.row_counts(), before)
+        finally:
+            cur.execute("DROP TRIGGER reject_second_review_tag")
+            cur.close()
+
+        # After the database failure is removed, the same form can be retried.
+        self.assertEqual(self.client.post("/review/new", data=data).status_code, 303)
 
 
 if __name__ == "__main__":

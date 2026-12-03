@@ -1,6 +1,9 @@
 import os
+import secrets
 
-from flask import Blueprint, abort, render_template, request, session
+import mariadb
+from flask import (Blueprint, abort, current_app, flash, redirect,
+                   render_template, request, session, url_for)
 
 from .auth import login_required
 
@@ -16,11 +19,93 @@ def logged_in():
     return "user_id" in session
 
 
+def validate_review(form, teaching_ids, tag_ids):
+    """Return cleaned values and any form errors before inserting rows."""
+    errors = []
+    data = {
+        "body": form.get("body", "").strip(),
+        "grade": form.get("grade", "").strip() or None,
+    }
+    if not data["body"]:
+        errors.append("Please write a review.")
+    elif len(data["body"].encode("utf-8")) > 65535:
+        errors.append("Your review is too long. Please shorten it.")
+
+    for field in ("teaching_id", "rating", "difficulty"):
+        try:
+            data[field] = int(form.get(field, ""))
+        except ValueError:
+            data[field] = None
+
+    if data["teaching_id"] not in teaching_ids:
+        errors.append("Please choose a valid professor, course and term.")
+    for field, label in (("rating", "Rating"), ("difficulty", "Difficulty")):
+        if data[field] not in range(1, 6):
+            errors.append(f"{label} must be a whole number from 1 to 5.")
+    if data["grade"] is not None and data["grade"] not in GRADE_OPTIONS:
+        errors.append("Please choose a valid grade or leave it unspecified.")
+
+    for field, label in (("attendance", "Attendance"), ("textbook", "Textbook")):
+        value = form.get(field, "")
+        data[field] = {"": None, "0": 0, "1": 1}.get(value)
+        if value not in ("", "0", "1"):
+            errors.append(f"{label} must be Yes, No or Not specified.")
+    retake = form.get("would_retake", "")
+    data["would_retake"] = {"0": 0, "1": 1}.get(retake)
+    if retake not in ("0", "1"):
+        errors.append("Please choose whether you would take this professor again.")
+
+    try:
+        data["tag_ids"] = sorted({int(value) for value in form.getlist("tags")})
+    except ValueError:
+        data["tag_ids"] = []
+        errors.append("Please choose tags from the available options.")
+    if not set(data["tag_ids"]).issubset(tag_ids):
+        errors.append("Please choose tags from the available options.")
+    return data, errors
+
+
+def save_review(db, cur, user_id, data):
+    """Save the content, review and tags together, or roll them all back."""
+    db.autocommit = False
+    try:
+        cur.execute(
+            "INSERT INTO content (user_id, content_type, body) VALUES (?, 'review', ?)",
+            (user_id, data["body"]),
+        )
+        review_id = cur.lastrowid
+        cur.execute(
+            """
+            INSERT INTO review (review_id, teaching_id, rating, difficulty,
+                                grade, attendance, textbook, would_retake)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (review_id, data["teaching_id"], data["rating"], data["difficulty"],
+             data["grade"], data["attendance"], data["textbook"], data["would_retake"]),
+        )
+        for tag_id in data["tag_ids"]:
+            cur.execute(
+                "INSERT INTO review_tag (review_id, tag_id) VALUES (?, ?)",
+                (review_id, tag_id),
+            )
+        db.commit()
+        return review_id
+    except Exception:
+        db.rollback()
+        raise
+
+
 @bp.route("/review/new", methods=["GET", "POST"])
 @login_required
 def new_review():
     from .app import get_db
 
+    csrf_token = session.get("review_csrf_token")
+    if csrf_token is None:
+        csrf_token = secrets.token_urlsafe(32)
+        session["review_csrf_token"] = csrf_token
+    errors = []
+    status = 200
     db = get_db()
     cur = db.cursor(dictionary=True)
     try:
@@ -40,18 +125,46 @@ def new_review():
         teaching_options = cur.fetchall()
         cur.execute("SELECT tag_id, label FROM tag ORDER BY label")
         tags = cur.fetchall()
+
+        if request.method == "POST":
+            submitted_token = request.form.get("csrf_token", "")
+            if not secrets.compare_digest(submitted_token.encode("utf-8"), csrf_token.encode("utf-8")):
+                errors = ["Your form expired. Please reload this page and try again."]
+                status = 400
+            else:
+                data, errors = validate_review(
+                    request.form,
+                    {option["teaching_id"] for option in teaching_options},
+                    {tag["tag_id"] for tag in tags},
+                )
+                if errors:
+                    status = 400
+                else:
+                    try:
+                        review_id = save_review(db, cur, session["user_id"], data)
+                    except mariadb.Error:
+                        current_app.logger.exception("Failed to save a review")
+                        errors = ["We couldn't save your review. Please try again."]
+                        status = 500
+                    else:
+                        session.pop("review_csrf_token", None)
+                        flash("Your review was posted.")
+                        return redirect(
+                            url_for("reviews.review_page", review_id=review_id), code=303,
+                        )
     finally:
         cur.close()
         db.close()
 
-    # Validation and transaction handling will be added in the next steps.
-    # Until then, even a direct POST must not claim that a review was saved.
-    status = 501 if request.method == "POST" else 200
     return render_template(
         "new_review.html",
         teaching_options=teaching_options,
         tags=tags,
         grades=GRADE_OPTIONS,
+        errors=errors,
+        form=request.form,
+        selected_tags=request.form.getlist("tags"),
+        csrf_token=csrf_token,
     ), status
 
 

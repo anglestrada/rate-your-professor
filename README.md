@@ -115,7 +115,7 @@ again in each new terminal.
 
 To stop the tunnel: `pkill -f "ssh -f -N artemis-tunnel"`.
 
-## Review page tests
+## Review tests
 
 `/review/<id>` is public. Logged-out visitors can follow Vote, Reply or Report
 to the login page and return to the review after signing in. Saving those
@@ -123,10 +123,16 @@ actions is handled by the separate voting, comments and reporting issues.
 `get_db()` stays in `flask_app/app.py`; the auth and review routes import it
 inside their handlers to avoid circular imports during startup.
 
+`/review/new` requires login. It validates the form, saves `content`, `review`
+and selected `review_tag` rows in one transaction, then redirects to the saved
+review. A failed insert rolls back the entire submission. Form errors keep
+the entered values, and the author always comes from the logged-in session.
+
 The integration tests require a real, isolated MariaDB server. They create a
 unique `ryp_review_test_...` database, load `sql/tables.sql`, add test fixtures
 and drop that database afterward. The test account needs permission to create
-and drop databases. The tests do not use `DB_NAME` or the shared `csubryp` data.
+and drop databases and create triggers within its test database. The tests do
+not use `DB_NAME` or the shared `csubryp` data.
 
 With your virtual environment active, point them at your local test server:
 
@@ -139,7 +145,10 @@ python -m unittest discover -s tests -v
 Set `REVIEW_TEST_DB_PASSWORD` in your environment if your test server requires
 a password. Without `REVIEW_TEST_DB_HOST`, these tests are skipped. They check
 public review details, hidden/removed/missing reviews, visible comments, vote
-totals, empty results, optional PHP links and the login round trip.
+totals, empty results, optional PHP links and the login round trip. Submission
+checks cover saved rows and tags, optional fields, invalid inputs, preserved
+form values, form tokens, and rollback after a forced failure on the second
+tag insert.
 
 The same command also runs `tests/test_submissions.py`, which covers requesting
 a professor or course (`/submit`) and approving or rejecting requests

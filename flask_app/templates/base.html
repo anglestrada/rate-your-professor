@@ -7,6 +7,7 @@
 <body>
   <nav>
     <a href="/">Home</a>
+    <a href="{{ url_for('reviews.new_review') }}">Write a review</a>
     {% if session.user_id %}
       <a href="{{ url_for('submissions.submit') }}">Request a professor or course</a>
       {% if session.user_type == 'admin' %}

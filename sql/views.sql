@@ -1,26 +1,9 @@
--- Views shared by the PHP and Flask pages (they can SELECT from them
--- like tables). Load after tables.sql and data.sql. Safe to run again.
---
--- Only reviews whose content.status is 'visible' count, so hidden or removed
--- reviews never affect a professor's numbers.
+-- Shared views for the PHP and Flask pages. Safe to run again.
+-- Only visible reviews count.
 
-
--- v_professor_score: one row per professor, including those with no reviews.
---
---   score = (C*m + sum of ratings) / (C + n)
---
---   m  campus-wide average rating (all visible reviews)
---   n  this professor's number of visible reviews
---   C  prior weight: how many "average" reviews every professor starts with
---
--- With few reviews the score stays close to the campus average; as reviews
--- add up it moves toward the professor's own average. So one 5-star review
--- can't outrank forty 4.8s. This is the scalar Bayesian (Kalman) update: a
--- prior fused with n equally noisy measurements, where C is the ratio of the
--- measurement variance to the prior variance.
---
--- A professor with no visible reviews gets score = m, and NULL averages.
-
+-- score = (C*m + sum of ratings) / (C + n), C = 5
+-- m = campus average rating, n = this professor's review count.
+-- Pulls professors with few reviews toward the campus average.
 CREATE OR REPLACE VIEW v_professor_score AS
 WITH visible_review AS (
     SELECT t.prof_id, r.rating, r.difficulty
@@ -47,33 +30,12 @@ SELECT pp.prof_id,
        pp.n                        AS review_count,
        ROUND(pp.avg_rating, 2)     AS avg_rating,
        ROUND(pp.avg_difficulty, 2) AS avg_difficulty,
-       -- C = 5. Change both 5s together to tune it.
        ROUND((5 * campus.m + COALESCE(pp.rating_sum, 0)) / (5 + pp.n), 3) AS score
 FROM per_prof AS pp
 CROSS JOIN campus;
 
-
--- v_professor_similarity: how alike two professors are, based on the tags
--- reviewers gave them. One row per ordered pair (A,B and B,A both appear).
---
--- Each professor is a vector with one entry per tag: how many visible
--- reviews applied that tag. Similarity is the cosine of the angle between
--- two vectors:
---
---   similarity = a.b / (|a| |b|)
---
--- Counts are never negative, so it is always between 0 and 1. 1 means the
--- same mix of tags; 0 means no tags in common. Cosine looks at the mix, not
--- the totals, so a professor with 40 reviews can still match one with 4.
---
--- Pairs with no tags in common (similarity 0) are left out, and so are
--- professors with no tags. A professor is never listed as similar to
--- themselves.
---
--- Top 3 matches for one professor:
---   SELECT other_prof_id, similarity FROM v_professor_similarity
---   WHERE prof_id = ? ORDER BY similarity DESC LIMIT 3;
-
+-- cosine similarity of tag counts: a.b / (|a| |b|), 0 to 1.
+-- Pairs with no shared tags are left out.
 CREATE OR REPLACE VIEW v_professor_similarity AS
 WITH tag_count AS (
     SELECT t.prof_id, rt.tag_id, COUNT(*) AS cnt

@@ -10,7 +10,7 @@ MariaDB database (`csubryp`) on Artemis.
 
 | Folder | What goes there |
 |---|---|
-| `sql/` | `tables.sql` (schema), `data.sql` (mock data), `views.sql` (ranking views), `csubryp.sql` (loads all three into `csubryp`) |
+| `sql/` | `tables.sql` (schema), `data.sql` (mock data), `views.sql` (professor score and similarity views), `csubryp.sql` (loads all three into `csubryp`) |
 | `php/` | PHP pages. `includes/` for shared pieces like the connection and nav, `css/` for styles |
 | `flask_app/` | Flask app. `templates/` for HTML, `static/` for CSS, JS and images |
 | `docs/` | ER diagram and other write-ups |

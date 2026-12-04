@@ -256,6 +256,32 @@ class ReviewPageTests(unittest.TestCase):
             "-1": "true" if selection == -1 else "false",
         })
 
+    def new_report_data(self, review_id=5, comment_id=None, **changes):
+        with self.client.session_transaction() as session:
+            session["user_id"] = 2
+            session["username"] = "student2"
+        target = f"/review/{review_id}/report"
+        if comment_id is not None:
+            target = f"/review/{review_id}/comment/{comment_id}/report"
+        response = self.client.get(target)
+        self.assertEqual(response.status_code, 200)
+        token = re.search(r'name="report_csrf_token" value="([^"]+)"', response.get_data(as_text=True))
+        self.assertIsNotNone(token)
+        data = {
+            "report_csrf_token": token.group(1), "reason": "spam",
+            "summary": "  This does not discuss the class.  ",
+        }
+        data.update(changes)
+        return data
+
+    def report_rows(self):
+        self.server.rollback()
+        cur = self.server.cursor()
+        cur.execute("SELECT reporter_id, content_id, reason, summary, resolved_at FROM report ORDER BY report_id")
+        rows = cur.fetchall()
+        cur.close()
+        return rows
+
     def test_public_review_details_and_score(self):
         response = self.client.get("/review/1")
         self.assertEqual(response.status_code, 200)
@@ -795,6 +821,256 @@ class ReviewPageTests(unittest.TestCase):
         self.assertIn("No comments yet.", html)
         self.assertNotIn("Tags:", html)
 
+    def test_review_report_requires_login_and_returns_to_the_form(self):
+        before = self.report_rows()
+        html = self.client.get("/review/5").get_data(as_text=True)
+        link = Links(html).links["Report"]
+        self.assertEqual(parse_qs(urlsplit(link).query)["next"], ["/review/5/report"])
+        for method in ("GET", "POST"):
+            response = self.client.open("/review/5/report", method=method)
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(urlsplit(response.location).path, "/login")
+            self.assertEqual(parse_qs(urlsplit(response.location).query)["next"], ["/review/5/report"])
+        response = self.client.post(response.location, data={
+            "username": "student2", "password": "ReviewTest123!", "next": "/review/5/report",
+        }, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.request.path, "/review/5/report")
+        html = response.get_data(as_text=True)
+        self.assertIn("Voting test review", html)
+        self.assertIn('action="/review/5/report"', html)
+        for reason in ("spam", "harassment", "personal attack", "off-topic", "false information", "other"):
+            self.assertIn(f'value="{reason}"', html)
+        self.assertEqual(self.report_rows(), before)
+        review_html = self.client.get("/review/5").get_data(as_text=True)
+        self.assertEqual(Links(review_html).links["Report this review"], "/review/5/report")
+
+    def test_comment_and_reply_reports_save_the_target_and_confirm(self):
+        for comment_id, summary in ((20, "  This comment needs review.  "), (21, None)):
+            with self.subTest(comment_id=comment_id):
+                data = self.new_report_data(comment_id=comment_id, reporter_id="3", content_id="5")
+                if summary is None:
+                    data.pop("summary")
+                else:
+                    data["summary"] = summary
+                before = self.report_rows()
+                target = f"/review/5/comment/{comment_id}/report"
+                response = self.client.post(target, data=data)
+                self.assertEqual(response.status_code, 303)
+                destination = urlsplit(response.location)
+                self.assertEqual((destination.path, destination.fragment), ("/review/5", f"comment-{comment_id}"))
+                self.assertEqual(self.report_rows(), before + [
+                    (2, comment_id, 'spam', summary.strip() if summary else None, None),
+                ])
+                page = self.client.get(response.location)
+                self.assertEqual(page.status_code, 200)
+                self.assertIn("Your report was submitted. Thank you.", page.get_data(as_text=True))
+                if summary:
+                    self.assertNotIn(summary.strip(), page.get_data(as_text=True))
+                self.assertEqual(self.client.post(target, data=data).status_code, 400)
+                self.assertEqual(len(self.report_rows()), len(before) + 1)
+
+    def test_comment_report_login_keeps_the_selected_target(self):
+        before = self.report_rows()
+        target = "/review/5/comment/21/report"
+        html = self.client.get("/review/5").get_data(as_text=True)
+        self.assertIn(f'href="{target}"', html)
+        self.assertNotIn('/comment/22/report', html)
+        for method in ("GET", "POST"):
+            response = self.client.open(target, method=method)
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(urlsplit(response.location).path, "/login")
+            self.assertEqual(parse_qs(urlsplit(response.location).query)["next"], [target])
+        response = self.client.post(response.location, data={
+            "username": "student2", "password": "ReviewTest123!", "next": target,
+        }, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.request.path, target)
+        html = response.get_data(as_text=True)
+        self.assertIn("Report comment", html)
+        self.assertIn("Voting test nested reply", html)
+        self.assertIn(f'action="{target}"', html)
+        self.assertEqual(Links(html).links["Back to review"], "/review/5#comment-21")
+        self.assertEqual(self.report_rows(), before)
+
+    def test_comment_report_rejects_unavailable_and_cross_review_targets(self):
+        data = self.new_report_data(comment_id=20)
+        before = self.report_rows()
+        for review_id, comment_id in (
+            (5, 22), (5, 23), (5, 999999), (5, 5), (5, 10), (1, 20),
+            (2, 20), (3, 20), (999999, 20), (5, 2 ** 40), (2 ** 40, 20),
+        ):
+            with self.subTest(review_id=review_id, comment_id=comment_id):
+                target = f"/review/{review_id}/comment/{comment_id}/report"
+                self.assertEqual(self.client.get(target).status_code, 404)
+                self.assertEqual(self.client.post(target, data=data).status_code, 404)
+                self.assertEqual(self.report_rows(), before)
+
+    def test_comment_report_errors_keep_target_reason_and_escaped_summary(self):
+        data = self.new_report_data(comment_id=20, reason="harassment", summary='<script>alert("report")</script>')
+        before = self.report_rows()
+        target = "/review/5/comment/20/report"
+        for changes, message in (
+            ({"report_csrf_token": "invalid"}, "Your form expired."),
+            ({"reason": "invalid"}, "Please choose a reason for your report."),
+            ({"summary": "\u00e9" * 501}, "Please keep the summary to 500 characters or fewer."),
+        ):
+            with self.subTest(error=message):
+                submitted = {**data, **changes}
+                response = self.client.post(target, data=submitted)
+                self.assertEqual(response.status_code, 400)
+                html = response.get_data(as_text=True)
+                self.assertIn(message, html)
+                self.assertIn(f'action="{target}"', html)
+                self.assertIn("Voting test comment", html)
+                self.assertIn(str(escape(submitted["summary"])), html)
+                self.assertNotIn('<script>alert("report")</script>', html)
+                if submitted["reason"] == "harassment":
+                    self.assertIn('value="harassment" selected', html)
+                self.assertEqual(self.report_rows(), before)
+
+    def test_failed_comment_report_preserves_form_and_allows_retry(self):
+        data = self.new_report_data(comment_id=20)
+        target = "/review/5/comment/20/report"
+        cur = self.server.cursor()
+        cur.execute("""
+            CREATE TRIGGER reject_comment_report
+            BEFORE INSERT ON report FOR EACH ROW
+            BEGIN
+                IF NEW.content_id = 20 THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Forced comment report failure';
+                END IF;
+            END
+        """)
+        try:
+            before = self.report_rows()
+            with self.assertLogs(self.app.logger, level="ERROR"):
+                response = self.client.post(target, data=data)
+            self.assertEqual(response.status_code, 500)
+            html = response.get_data(as_text=True)
+            self.assertIn("We couldn&#39;t submit your report. Please try again.", html)
+            self.assertIn(f'action="{target}"', html)
+            self.assertIn('value="spam" selected', html)
+            self.assertIn(data["summary"], html)
+            self.assertNotIn("Forced comment report failure", html)
+            self.assertEqual(self.report_rows(), before)
+        finally:
+            cur.execute("DROP TRIGGER reject_comment_report")
+            cur.close()
+        self.assertEqual(self.client.post(target, data=data).status_code, 303)
+        self.assertEqual(len(self.report_rows()), len(before) + 1)
+
+    def test_report_allows_visible_reply_when_parent_is_moderated(self):
+        data = self.new_report_data(comment_id=21)
+        cur = self.server.cursor()
+        cur.execute("UPDATE content SET status = 'hidden' WHERE content_id = 20")
+        self.server.commit()
+        try:
+            target = "/review/5/comment/21/report"
+            self.assertEqual(self.client.get(target).status_code, 200)
+            self.assertEqual(self.client.post(target, data=data).status_code, 303)
+            self.assertEqual(self.client.get("/review/5/comment/20/report").status_code, 404)
+            self.assertEqual(self.report_rows()[-1][:3], (2, 21, 'spam'))
+        finally:
+            cur.execute("UPDATE content SET status = 'visible' WHERE content_id = 20")
+            self.server.commit()
+            cur.close()
+
+    def test_review_report_saves_session_reporter_and_shows_confirmation(self):
+        data = self.new_report_data(reporter_id="3", content_id="20")
+        before = self.report_rows()
+        response = self.client.post("/review/5/report", data=data)
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(urlsplit(response.location).path, "/review/5")
+        self.assertEqual(self.report_rows(), before + [(2, 5, 'spam', data['summary'].strip(), None)])
+        page = self.client.get(response.location)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Your report was submitted. Thank you.", page.get_data(as_text=True))
+        self.assertNotIn(data["summary"].strip(), page.get_data(as_text=True))
+        self.assertEqual(self.client.post("/review/5/report", data=data).status_code, 400)
+        self.assertEqual(len(self.report_rows()), len(before) + 1)
+
+    def test_review_report_accepts_optional_summary_and_500_unicode_characters(self):
+        for summary in (None, " \n ", "\u00e9" * 500):
+            with self.subTest(summary_length=len(summary) if summary else 0):
+                data = self.new_report_data(reason="personal attack")
+                if summary is None:
+                    data.pop("summary")
+                else:
+                    data["summary"] = summary
+                before = self.report_rows()
+                response = self.client.post("/review/5/report", data=data)
+                self.assertEqual(response.status_code, 303)
+                stored_summary = (summary.strip() or None) if summary is not None else None
+                self.assertEqual(self.report_rows(), before + [(2, 5, 'personal attack', stored_summary, None)])
+
+    def test_review_report_rejects_invalid_reason_or_long_summary(self):
+        data = self.new_report_data()
+        before = self.report_rows()
+        for changes, message in (
+            ({"reason": ""}, "Please choose a reason for your report."),
+            ({"reason": "invalid"}, "Please choose a reason for your report."),
+            ({"reason": "SPAM"}, "Please choose a reason for your report."),
+            ({"summary": "x" * 501}, "Please keep the summary to 500 characters or fewer."),
+            ({"summary": "\u00e9" * 501}, "Please keep the summary to 500 characters or fewer."),
+        ):
+            with self.subTest(error=message):
+                response = self.client.post("/review/5/report", data={**data, **changes})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(message, response.get_data(as_text=True))
+                self.assertEqual(self.report_rows(), before)
+
+    def test_review_report_invalid_tokens_preserve_and_escape_form_values(self):
+        data = self.new_report_data(reason="harassment", summary='<script>alert("report")</script>')
+        before = self.report_rows()
+        for token in (None, "invalid", "\u00e9"):
+            with self.subTest(token=token):
+                submitted = {**data, "report_csrf_token": token}
+                if token is None:
+                    submitted.pop("report_csrf_token")
+                response = self.client.post("/review/5/report", data=submitted)
+                self.assertEqual(response.status_code, 400)
+                html = response.get_data(as_text=True)
+                self.assertIn("Your form expired.", html)
+                self.assertIn('value="harassment" selected', html)
+                self.assertIn(str(escape(data["summary"])), html)
+                self.assertNotIn(data["summary"], html)
+                self.assertEqual(self.report_rows(), before)
+
+    def test_review_report_rejects_unavailable_reviews_and_comment_ids(self):
+        data = self.new_report_data()
+        before = self.report_rows()
+        for review_id in (2, 3, 999999, 20, 0, 2 ** 40):
+            with self.subTest(review_id=review_id):
+                self.assertEqual(self.client.get(f"/review/{review_id}/report").status_code, 404)
+                self.assertEqual(self.client.post(f"/review/{review_id}/report", data=data).status_code, 404)
+                self.assertEqual(self.report_rows(), before)
+
+    def test_review_report_failed_insert_preserves_form_and_allows_retry(self):
+        data = self.new_report_data()
+        cur = self.server.cursor()
+        cur.execute("""
+            CREATE TRIGGER reject_report_insert
+            BEFORE INSERT ON report FOR EACH ROW
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Forced report insert failure'
+        """)
+        try:
+            before = self.report_rows()
+            with self.assertLogs(self.app.logger, level="ERROR"):
+                response = self.client.post("/review/5/report", data=data)
+            self.assertEqual(response.status_code, 500)
+            html = response.get_data(as_text=True)
+            self.assertIn("We couldn&#39;t submit your report. Please try again.", html)
+            self.assertIn('value="spam" selected', html)
+            self.assertIn(data["summary"], html)
+            self.assertNotIn("Forced report insert failure", html)
+            self.assertEqual(self.report_rows(), before)
+        finally:
+            cur.execute("DROP TRIGGER reject_report_insert")
+            cur.close()
+        self.assertEqual(self.client.post("/review/5/report", data=data).status_code, 303)
+        self.assertEqual(len(self.report_rows()), len(before) + 1)
+
     def test_actions_lead_to_login_and_return_to_review(self):
         html = self.client.get("/review/1").get_data(as_text=True)
         links = Links(html).links
@@ -802,7 +1078,8 @@ class ReviewPageTests(unittest.TestCase):
             with self.subTest(action=label):
                 target = urlsplit(links[label])
                 self.assertEqual(target.path, "/login")
-                self.assertEqual(parse_qs(target.query)["next"], ["/review/1"])
+                expected_next = "/review/1/report" if label == "Report" else "/review/1"
+                self.assertEqual(parse_qs(target.query)["next"], [expected_next])
                 self.assertEqual(self.client.get(links[label]).status_code, 200)
         response = self.client.post(links["Vote"], data={
             "username": "student1", "password": "ReviewTest123!", "next": "/review/1",

@@ -117,9 +117,8 @@ To stop the tunnel: `pkill -f "ssh -f -N artemis-tunnel"`.
 
 ## Review tests
 
-`/review/<id>` is public. Adding comments, replying or voting requires login,
-and signing in returns visitors to the review or selected comment. Reporting
-is handled by its separate issue.
+`/review/<id>` is public. Adding comments, replying, voting and reporting
+content require login. Signing in returns visitors to their requested page.
 `get_db()` stays in `flask_app/app.py`; the auth and review routes import it
 inside their handlers to avoid circular imports during startup.
 
@@ -140,6 +139,14 @@ Users can upvote or downvote, change direction, or click the selected vote
 again to remove it. Each user has at most one vote per piece of content.
 The page shows updated totals and the logged-in user's selected votes.
 Comment votes require a visible comment belonging to the visible review.
+
+Reporting uses `/review/<id>/report` for reviews and
+`/review/<id>/comment/<comment_id>/report` for comments and nested replies.
+The shared form shows the reported content, requires a reason and accepts an
+optional summary of up to 500 characters. Reports use the logged-in user's ID,
+remain unresolved for moderation, and show a confirmation after saving.
+Comment targets must be visible and belong to the visible review. Errors
+preserve the selected reason, summary and reported target for retry.
 
 The integration tests require a real, isolated MariaDB server. They create a
 unique `ryp_review_test_...` database, load `sql/tables.sql`, add test fixtures
@@ -166,6 +173,9 @@ login return paths, preserved form values, and forced transaction rollback.
 Voting checks cover reviews, comments and nested replies, toggling, per-user
 totals, login protection, invalid inputs and tokens, unavailable or mismatched
 targets, and rollback after a failed update.
+Report checks cover reviews, comments and replies, login, reporter identity,
+reasons, summary limits, confirmation, invalid form tokens and mismatched or
+unavailable targets, and retry after a failed save.
 
 ## Working with the database
 

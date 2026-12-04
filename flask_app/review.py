@@ -174,6 +174,113 @@ def review_page(review_id):
     return render_review_page(review_id, parent_comment_id=parent_id)
 
 
+def save_vote(db, cur, content_id, user_id, value):
+    """Change a user's vote, or remove it when the same value is clicked."""
+    db.autocommit = False
+    try:
+        cur.execute(
+            "SELECT value FROM vote WHERE content_id = ? AND user_id = ? FOR UPDATE",
+            (content_id, user_id),
+        )
+        current_vote = cur.fetchone()
+        if current_vote is not None and current_vote["value"] == value:
+            cur.execute("DELETE FROM vote WHERE content_id = ? AND user_id = ?", (content_id, user_id))
+        else:
+            cur.execute(
+                """
+                INSERT INTO vote (content_id, user_id, value) VALUES (?, ?, ?)
+                ON DUPLICATE KEY UPDATE value = VALUES(value)
+                """,
+                (content_id, user_id, value),
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+
+@bp.route("/review/<int:review_id>/vote", methods=["GET", "POST"])
+@login_required
+def vote_review(review_id):
+    return handle_vote(review_id)
+
+
+@bp.route("/review/<int:review_id>/comment/<int:comment_id>/vote", methods=["GET", "POST"])
+@login_required
+def vote_comment(review_id, comment_id):
+    return handle_vote(review_id, comment_id)
+
+
+def handle_vote(review_id, comment_id=None):
+    from .app import get_db
+
+    if not 1 <= review_id <= 4294967295 or (comment_id is not None and not 1 <= comment_id <= 4294967295):
+        abort(404)
+    anchor = f"comment-{comment_id}" if comment_id is not None else "review-votes"
+
+    # Login returns with GET; only an explicit POST may change the vote.
+    if request.method == "GET":
+        return redirect(url_for("reviews.review_page", review_id=review_id, _anchor=anchor))
+
+    submitted_token = request.form.get("vote_csrf_token", "")
+    expected_token = session.get("vote_csrf_token", "")
+    value = request.form.get("value", "")
+    error = None
+    status = 400
+    db = get_db()
+    db.autocommit = False
+    cur = db.cursor(dictionary=True)
+    try:
+        # Lock the visible review so concurrent requests cannot race a toggle.
+        cur.execute(
+            """
+            SELECT r.review_id
+            FROM review AS r JOIN content AS c ON c.content_id = r.review_id
+            WHERE r.review_id = ? AND c.status = 'visible'
+            FOR UPDATE
+            """,
+            (review_id,),
+        )
+        if cur.fetchone() is None:
+            abort(404)
+
+        if comment_id is not None:
+            cur.execute(
+                """
+                SELECT c.comment_id
+                FROM comment AS c JOIN content ON content.content_id = c.comment_id
+                WHERE c.comment_id = ? AND c.review_id = ? AND content.status = 'visible'
+                FOR UPDATE
+                """,
+                (comment_id, review_id),
+            )
+            if cur.fetchone() is None:
+                abort(404, description="Comment not found.")
+
+        if not expected_token or not secrets.compare_digest(
+            submitted_token.encode("utf-8"), expected_token.encode("utf-8"),
+        ):
+            error = "Your form expired. Please reload this page and try again."
+        elif value not in ("1", "-1"):
+            error = "Please choose Upvote or Downvote."
+        else:
+            try:
+                content_id = comment_id if comment_id is not None else review_id
+                save_vote(db, cur, content_id, session["user_id"], int(value))
+            except mariadb.Error:
+                current_app.logger.exception("Failed to save a vote")
+                error = "We couldn't save your vote. Please try again."
+                status = 500
+            else:
+                return redirect(url_for(
+                    "reviews.review_page", review_id=review_id, _anchor=anchor,
+                ), code=303)
+    finally:
+        cur.close()
+        db.close()
+    return render_review_page(review_id, vote_error=error, vote_error_comment_id=comment_id), status
+
+
 def parse_parent_comment_id(value):
     if value is None or value == "":
         return None
@@ -299,7 +406,8 @@ def new_comment(review_id):
     ), status
 
 
-def render_review_page(review_id, comment_error=None, comment_body="", parent_comment_id=None):
+def render_review_page(review_id, comment_error=None, comment_body="", parent_comment_id=None,
+                       vote_error=None, vote_error_comment_id=None):
     # Import when handling a request to avoid a circular import at startup.
     from .app import get_db
 
@@ -315,7 +423,9 @@ def render_review_page(review_id, comment_error=None, comment_body="", parent_co
                    t.season, t.term_year,
                    (SELECT COALESCE(SUM(v.value), 0)
                     FROM vote AS v
-                    WHERE v.content_id = r.review_id) AS score
+                    WHERE v.content_id = r.review_id) AS score,
+                   COALESCE((SELECT v.value FROM vote AS v
+                             WHERE v.content_id = r.review_id AND v.user_id = ?), 0) AS user_vote
             FROM review AS r
             JOIN content ON content.content_id = r.review_id
             JOIN users AS u ON u.user_id = content.user_id
@@ -325,7 +435,7 @@ def render_review_page(review_id, comment_error=None, comment_body="", parent_co
             JOIN term AS t ON t.term_id = teaching.term_id
             WHERE r.review_id = ? AND content.status = 'visible'
             """,
-            (review_id,),
+            (session.get("user_id"), review_id),
         )
         review = cur.fetchone()
 
@@ -345,14 +455,18 @@ def render_review_page(review_id, comment_error=None, comment_body="", parent_co
         tags = [row["label"] for row in cur.fetchall()]
         cur.execute(
             """
-            SELECT c.comment_id, c.parent_comment_id, content.body, content.created_at, u.username
+            SELECT c.comment_id, c.parent_comment_id, content.body, content.created_at, u.username,
+                   (SELECT COALESCE(SUM(v.value), 0)
+                    FROM vote AS v WHERE v.content_id = c.comment_id) AS score,
+                   COALESCE((SELECT v.value FROM vote AS v
+                             WHERE v.content_id = c.comment_id AND v.user_id = ?), 0) AS user_vote
             FROM comment AS c
             JOIN content ON content.content_id = c.comment_id
             JOIN users AS u ON u.user_id = content.user_id
             WHERE c.review_id = ? AND content.status = 'visible'
             ORDER BY content.created_at, c.comment_id
             """,
-            (review_id,),
+            (session.get("user_id"), review_id),
         )
         comments = cur.fetchall()
     finally:
@@ -368,6 +482,10 @@ def render_review_page(review_id, comment_error=None, comment_body="", parent_co
     if logged_in() and not comment_csrf_token:
         comment_csrf_token = secrets.token_urlsafe(32)
         session["comment_csrf_token"] = comment_csrf_token
+    vote_csrf_token = session.get("vote_csrf_token", "")
+    if logged_in() and not vote_csrf_token:
+        vote_csrf_token = secrets.token_urlsafe(32)
+        session["vote_csrf_token"] = vote_csrf_token
     return render_template(
         "review.html",
         review=review,
@@ -379,4 +497,7 @@ def render_review_page(review_id, comment_error=None, comment_body="", parent_co
         comment_body=comment_body,
         comment_csrf_token=comment_csrf_token,
         reply_parent=reply_parent,
+        vote_error=vote_error,
+        vote_error_comment_id=vote_error_comment_id,
+        vote_csrf_token=vote_csrf_token,
     )

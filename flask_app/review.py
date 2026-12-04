@@ -104,6 +104,25 @@ def save_review(db, cur, user_id, data):
         raise
 
 
+def review_form_options(cur):
+    cur.execute(
+        """
+        SELECT teaching.teaching_id, p.first_name, p.last_name,
+               c.subject, c.course_number, c.title AS course_title,
+               t.season, t.term_year
+        FROM teaching
+        JOIN professor AS p ON p.prof_id = teaching.prof_id
+        JOIN course AS c ON c.course_id = teaching.course_id
+        JOIN term AS t ON t.term_id = teaching.term_id
+        ORDER BY p.last_name, p.first_name, c.subject, c.course_number,
+                 t.term_year DESC, t.season
+        """
+    )
+    teaching_options = cur.fetchall()
+    cur.execute("SELECT tag_id, label FROM tag ORDER BY label")
+    return teaching_options, cur.fetchall()
+
+
 @bp.route("/review/new", methods=["GET", "POST"])
 @login_required
 def new_review():
@@ -118,22 +137,7 @@ def new_review():
     db = get_db()
     cur = db.cursor(dictionary=True)
     try:
-        cur.execute(
-            """
-            SELECT teaching.teaching_id, p.first_name, p.last_name,
-                   c.subject, c.course_number, c.title AS course_title,
-                   t.season, t.term_year
-            FROM teaching
-            JOIN professor AS p ON p.prof_id = teaching.prof_id
-            JOIN course AS c ON c.course_id = teaching.course_id
-            JOIN term AS t ON t.term_id = teaching.term_id
-            ORDER BY p.last_name, p.first_name, c.subject, c.course_number,
-                     t.term_year DESC, t.season
-            """
-        )
-        teaching_options = cur.fetchall()
-        cur.execute("SELECT tag_id, label FROM tag ORDER BY label")
-        tags = cur.fetchall()
+        teaching_options, tags = review_form_options(cur)
 
         if request.method == "POST":
             submitted_token = request.form.get("csrf_token", "")
@@ -181,6 +185,149 @@ def new_review():
 def review_page(review_id):
     parent_id = parse_parent_comment_id(request.args.get("reply_to"))
     return render_review_page(review_id, parent_comment_id=parent_id)
+
+
+def owned_review(cur, review_id, lock=False):
+    if not 1 <= review_id <= 4294967295:
+        abort(404)
+    query = """
+        SELECT r.*, content.user_id, content.body, content.status
+        FROM review AS r JOIN content ON content.content_id = r.review_id
+        WHERE r.review_id = ?
+    """
+    if lock:
+        query += " FOR UPDATE"
+    cur.execute(query, (review_id,))
+    review = cur.fetchone()
+    if review is None:
+        abort(404)
+    if review["user_id"] != session["user_id"]:
+        abort(403)
+    return review
+
+
+def update_review(db, cur, review_id, data):
+    """Save the review text, fields and replacement tags together."""
+    try:
+        cur.execute("UPDATE content SET body = ? WHERE content_id = ?", (data["body"], review_id))
+        cur.execute(
+            """
+            UPDATE review SET teaching_id = ?, rating = ?, difficulty = ?, grade = ?,
+                              attendance = ?, textbook = ?, would_retake = ?
+            WHERE review_id = ?
+            """,
+            (data["teaching_id"], data["rating"], data["difficulty"], data["grade"],
+             data["attendance"], data["textbook"], data["would_retake"], review_id),
+        )
+        cur.execute("DELETE FROM review_tag WHERE review_id = ?", (review_id,))
+        for tag_id in data["tag_ids"]:
+            cur.execute("INSERT INTO review_tag (review_id, tag_id) VALUES (?, ?)", (review_id, tag_id))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+
+@bp.route("/review/<int:review_id>/edit", methods=["GET", "POST"])
+@login_required
+def edit_review(review_id):
+    from .app import get_db
+
+    csrf_token = session.setdefault("edit_review_csrf_token", secrets.token_urlsafe(32))
+    errors = []
+    status = 200
+    db = get_db()
+    db.autocommit = False
+    cur = db.cursor(dictionary=True)
+    try:
+        review = owned_review(cur, review_id, lock=request.method == "POST")
+        teaching_options, tags = review_form_options(cur)
+        cur.execute("SELECT tag_id FROM review_tag WHERE review_id = ? ORDER BY tag_id", (review_id,))
+        selected_tags = [str(row["tag_id"]) for row in cur.fetchall()]
+        form = {key: "" if value is None else str(value) for key, value in review.items()}
+        if request.method == "POST":
+            form = request.form
+            selected_tags = form.getlist("tags")
+            if not secrets.compare_digest(form.get("csrf_token", "").encode("utf-8"), csrf_token.encode("utf-8")):
+                errors = ["Your form expired. Please reload this page and try again."]
+            else:
+                data, errors = validate_review(
+                    form, {option["teaching_id"] for option in teaching_options},
+                    {tag["tag_id"] for tag in tags},
+                )
+            if errors:
+                status = 400
+            else:
+                try:
+                    update_review(db, cur, review_id, data)
+                except mariadb.Error:
+                    current_app.logger.exception("Failed to update a review")
+                    errors = ["We couldn't update your review. Please try again."]
+                    status = 500
+                else:
+                    session.pop("edit_review_csrf_token", None)
+                    flash("Your review was updated.")
+                    destination = "reviews.review_page" if review["status"] == "visible" else "reviews.edit_review"
+                    return redirect(url_for(destination, review_id=review_id), code=303)
+    finally:
+        cur.close()
+        db.close()
+
+    return render_template(
+        "edit_review.html", review=review, teaching_options=teaching_options,
+        tags=tags, grades=GRADE_OPTIONS, form=form, selected_tags=selected_tags,
+        csrf_token=csrf_token, errors=errors,
+    ), status
+
+
+def delete_review_content(db, cur, review_id):
+    """Delete every comment's content before cascades remove its comment row."""
+    try:
+        cur.execute("SELECT comment_id FROM comment WHERE review_id = ? FOR UPDATE", (review_id,))
+        comment_ids = [row["comment_id"] for row in cur.fetchall()]
+        # Capture all IDs first: deleting a parent also cascades to child comment rows.
+        for comment_id in comment_ids:
+            cur.execute("DELETE FROM content WHERE content_id = ?", (comment_id,))
+        cur.execute("DELETE FROM content WHERE content_id = ?", (review_id,))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+
+@bp.route("/review/<int:review_id>/delete", methods=["GET", "POST"])
+@login_required
+def delete_review(review_id):
+    from .app import get_db
+
+    csrf_token = session.setdefault("delete_review_csrf_token", secrets.token_urlsafe(32))
+    errors = []
+    status = 200
+    db = get_db()
+    db.autocommit = False
+    cur = db.cursor(dictionary=True)
+    try:
+        review = owned_review(cur, review_id, lock=request.method == "POST")
+        if request.method == "POST":
+            if not secrets.compare_digest(request.form.get("csrf_token", "").encode("utf-8"), csrf_token.encode("utf-8")):
+                errors = ["Your form expired. Please reload this page and try again."]
+                status = 400
+            else:
+                try:
+                    delete_review_content(db, cur, review_id)
+                except mariadb.Error:
+                    current_app.logger.exception("Failed to delete a review")
+                    errors = ["We couldn't delete your review. Please try again."]
+                    status = 500
+                else:
+                    session.pop("delete_review_csrf_token", None)
+                    flash("Your review was deleted.")
+                    return redirect(url_for("test_conn"), code=303)
+    finally:
+        cur.close()
+        db.close()
+
+    return render_template("delete_review.html", review=review, csrf_token=csrf_token, errors=errors), status
 
 
 @bp.route("/admin/reports")
@@ -633,7 +780,7 @@ def render_review_page(review_id, comment_error=None, comment_body="", parent_co
         cur.execute(
             """
             SELECT r.review_id, r.rating, r.difficulty,
-                   content.body, content.created_at, u.username,
+                   content.body, content.created_at, content.user_id, u.username,
                    p.prof_id, p.first_name, p.last_name,
                    c.subject, c.course_number, c.title AS course_title,
                    t.season, t.term_year,

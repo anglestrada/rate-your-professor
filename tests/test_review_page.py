@@ -1501,6 +1501,288 @@ class ReviewPageTests(unittest.TestCase):
         # After the database failure is removed, the same form can be retried.
         self.assertEqual(self.client.post("/review/new", data=data).status_code, 303)
 
+    def delete_test_content(self, content_ids):
+        self.server.rollback()
+        cur = self.server.cursor()
+        for content_id in content_ids:
+            cur.execute("DELETE FROM content WHERE content_id = ?", (content_id,))
+        self.server.commit()
+        cur.close()
+
+    def own_review_fixture(self):
+        self.server.rollback()
+        cur = self.server.cursor()
+        cur.execute("INSERT INTO content (user_id, content_type, body) VALUES (2, 'review', ?)",
+                    ('Original <script>alert("own review")</script>',))
+        review_id = cur.lastrowid
+        cur.execute("""
+            INSERT INTO review (review_id, teaching_id, rating, difficulty, grade,
+                                attendance, textbook, would_retake)
+            VALUES (?, 1, 4, 2, 'B+', 0, NULL, 1)
+        """, (review_id,))
+        cur.execute("INSERT INTO review_tag VALUES (?, 1)", (review_id,))
+        self.server.commit()
+        cur.close()
+        self.addCleanup(self.delete_test_content, [review_id])
+        return review_id
+
+    def own_review_form(self, review_id, action="edit", **changes):
+        with self.client.session_transaction() as session:
+            session.clear()
+            session["user_id"] = 2
+            session["username"] = "student2"
+            session["user_type"] = "user"
+        response = self.client.get(f"/review/{review_id}/{action}")
+        self.assertEqual(response.status_code, 200)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', response.get_data(as_text=True))
+        self.assertIsNotNone(token)
+        data = {"csrf_token": token.group(1)}
+        if action == "edit":
+            data.update(teaching_id="1", body="  Updated own review.  ", rating="3", difficulty="4",
+                        grade="A-", attendance="1", textbook="0", would_retake="0", tags=["2"])
+        data.update(changes)
+        return data
+
+    def review_thread_fixture(self, review_id):
+        cur = self.server.cursor()
+        content_ids = []
+        parent = None
+        for status in ("visible", "visible", "hidden", "removed"):
+            cur.execute("INSERT INTO content (user_id, content_type, body, status) VALUES (3, 'comment', ?, ?)",
+                        (f"Thread {status}", status))
+            content_ids.append(cur.lastrowid)
+            cur.execute("INSERT INTO comment VALUES (?, ?, ?)", (cur.lastrowid, review_id, parent))
+            parent = content_ids[-1]
+        for content_id in [review_id, *content_ids]:
+            cur.execute("INSERT INTO vote (content_id, user_id, value) VALUES (?, 1, 1)", (content_id,))
+            cur.execute("INSERT INTO report (content_id, reporter_id, reason) VALUES (?, 1, 'spam')", (content_id,))
+        self.server.commit()
+        cur.close()
+        self.addCleanup(self.delete_test_content, content_ids)
+        return [review_id, *content_ids]
+
+    def review_state(self, content_ids):
+        self.server.rollback()
+        cur = self.server.cursor()
+        result = {}
+        placeholders = ", ".join("?" for _ in content_ids)
+        for table, key in (("content", "content_id"), ("review", "review_id"), ("comment", "comment_id"),
+                           ("review_tag", "review_id"), ("vote", "content_id"), ("report", "content_id")):
+            cur.execute(f"SELECT * FROM {table} WHERE {key} IN ({placeholders}) ORDER BY 1", content_ids)
+            result[table] = cur.fetchall()
+        cur.close()
+        return result
+
+    def test_own_review_actions_require_login_and_return_to_form(self):
+        review_id = self.own_review_fixture()
+        for action in ("edit", "delete"):
+            for method in ("GET", "POST"):
+                with self.subTest(action=action, method=method):
+                    target = f"/review/{review_id}/{action}"
+                    response = self.client.open(target, method=method)
+                    self.assertEqual(response.status_code, 302)
+                    self.assertEqual(parse_qs(urlsplit(response.location).query)["next"], [target])
+        response = self.client.post(response.location, data={
+            "username": "student2", "password": "ReviewTest123!", "next": target,
+        }, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.request.path, target)
+
+    def test_own_review_actions_refuse_other_users_and_admins(self):
+        review_id = self.own_review_fixture()
+        before = self.review_state([review_id])
+        for user_id, user_type in ((1, "user"), (4, "admin")):
+            with self.client.session_transaction() as session:
+                session["user_id"] = user_id
+                session["user_type"] = user_type
+            for action in ("edit", "delete"):
+                for method in ("GET", "POST"):
+                    with self.subTest(user_id=user_id, action=action, method=method):
+                        response = self.client.open(f"/review/{review_id}/{action}", method=method,
+                                                    data={"user_id": "2", "content_id": str(review_id)})
+                        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.review_state([review_id]), before)
+
+    def test_own_review_actions_reject_missing_reviews_and_comment_ids(self):
+        with self.client.session_transaction() as session:
+            session["user_id"] = 2
+        for review_id in (0, 999999, 10, 2 ** 40):
+            for action in ("edit", "delete"):
+                for method in ("GET", "POST"):
+                    with self.subTest(review_id=review_id, action=action, method=method):
+                        self.assertEqual(self.client.open(f"/review/{review_id}/{action}", method=method).status_code, 404)
+
+    def test_own_review_links_and_prefilled_edit_form(self):
+        review_id = self.own_review_fixture()
+        self.assertNotIn("Edit your review", self.client.get(f"/review/{review_id}").get_data(as_text=True))
+        before = self.review_state([review_id])
+        self.own_review_form(review_id)
+        html = self.client.get(f"/review/{review_id}").get_data(as_text=True)
+        links = Links(html).links
+        self.assertEqual(links["Edit your review"], f"/review/{review_id}/edit")
+        self.assertEqual(links["Delete your review"], f"/review/{review_id}/delete")
+        self.assertNotIn("Edit your review", self.client.get("/review/1").get_data(as_text=True))
+        html = self.client.get(f"/review/{review_id}/edit").get_data(as_text=True)
+        for text in ('action="/review/' + str(review_id) + '/edit"', 'value="1" selected>Test Professor',
+                     'name="rating" type="number" min="1" max="5" step="1" value="4"',
+                     'value="B+" selected', 'name="tags" value="1" checked',
+                     'Original &lt;script&gt;', 'value="0" selected>No'):
+            self.assertIn(text, html)
+        self.assertNotIn("<script>", html)
+        self.assertEqual(self.review_state([review_id]), before)
+
+    def test_edit_own_review_updates_fields_tags_and_preserves_related_data(self):
+        review_id = self.own_review_fixture()
+        content_ids = self.review_thread_fixture(review_id)
+        before = self.review_state(content_ids)
+        data = self.own_review_form(review_id, tags=["2", "2"], user_id="3", status="visible")
+        response = self.client.post(f"/review/{review_id}/edit", data=data)
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(urlsplit(response.location).path, f"/review/{review_id}")
+        after = self.review_state(content_ids)
+        cur = self.server.cursor()
+        cur.execute("SELECT user_id, body, status FROM content WHERE content_id = ?", (review_id,))
+        self.assertEqual(cur.fetchone(), (2, "Updated own review.", "visible"))
+        cur.execute("SELECT teaching_id, rating, difficulty, grade, attendance, textbook, would_retake FROM review WHERE review_id = ?", (review_id,))
+        self.assertEqual(cur.fetchone(), (1, 3, 4, 'A-', 1, 0, 0))
+        cur.close()
+        self.assertEqual(after["review_tag"], [(review_id, 2)])
+        for table in ("comment", "vote", "report"):
+            self.assertEqual(after[table], before[table])
+        self.assertEqual(after["content"][0][4], before["content"][0][4])  # Original creation date.
+        self.assertIn("Your review was updated.", self.client.get(response.location).get_data(as_text=True))
+
+    def test_edit_own_review_accepts_empty_optional_fields_and_keeps_moderation_status(self):
+        review_id = self.own_review_fixture()
+        for status in ("hidden", "removed"):
+            with self.subTest(status=status):
+                self.content_status(review_id, status)
+                data = self.own_review_form(review_id, tags=[], grade="", attendance="", textbook="", status="visible")
+                response = self.client.post(f"/review/{review_id}/edit", data=data, follow_redirects=True)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.request.path, f"/review/{review_id}/edit")
+                self.assertIn("Your review was updated.", response.get_data(as_text=True))
+                self.assertIn(f"This review is {status}.", response.get_data(as_text=True))
+                self.assertEqual(self.content_status(review_id), status)
+                self.assertEqual(self.client.get(f"/review/{review_id}").status_code, 404)
+                state = self.review_state([review_id])
+                self.assertEqual(state["review_tag"], [])
+                self.assertEqual(state["review"][0][4:7], (None, None, None))
+
+    def test_edit_own_review_rejects_invalid_fields_and_preserves_escaped_input(self):
+        review_id = self.own_review_fixture()
+        data = self.own_review_form(review_id)
+        before = self.review_state([review_id])
+        for changes in ({"body": " "}, {"body": "\u00e9" * 32768}, {"rating": "6"},
+                        {"difficulty": "1.5"}, {"teaching_id": "999999"}, {"grade": "Z"},
+                        {"attendance": "yes"}, {"textbook": "yes"}, {"would_retake": ""},
+                        {"tags": ["999999"]}):
+            with self.subTest(fields=list(changes)):
+                response = self.client.post(f"/review/{review_id}/edit", data={**data, **changes})
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(self.review_state([review_id]), before)
+        data.update(body='<script>alert("edit")</script>', rating="6")
+        html = self.client.post(f"/review/{review_id}/edit", data=data).get_data(as_text=True)
+        self.assertIn(str(escape(data["body"])), html)
+        self.assertNotIn("<script>", html)
+        self.assertIn('name="tags" value="2" checked', html)
+
+    def test_own_review_actions_reject_missing_and_invalid_tokens(self):
+        review_id = self.own_review_fixture()
+        before = self.review_state([review_id])
+        for action in ("edit", "delete"):
+            data = self.own_review_form(review_id, action)
+            for token in (None, "invalid", "\u00e9"):
+                with self.subTest(action=action, token=token):
+                    submitted = {**data, "csrf_token": token}
+                    if token is None:
+                        submitted.pop("csrf_token")
+                    self.assertEqual(self.client.post(f"/review/{review_id}/{action}", data=submitted).status_code, 400)
+                    self.assertEqual(self.review_state([review_id]), before)
+
+    def test_edit_own_review_rolls_back_all_changes_after_tag_failure(self):
+        review_id = self.own_review_fixture()
+        data = self.own_review_form(review_id)
+        before = self.review_state([review_id])
+        cur = self.server.cursor()
+        cur.execute("""
+            CREATE TRIGGER reject_edit_tag BEFORE INSERT ON review_tag FOR EACH ROW
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Forced edit tag failure'
+        """)
+        try:
+            with self.assertLogs(self.app.logger, level="ERROR"):
+                response = self.client.post(f"/review/{review_id}/edit", data=data)
+            self.assertEqual(response.status_code, 500)
+            self.assertIn("Please try again.", response.get_data(as_text=True))
+            self.assertNotIn("Forced edit tag failure", response.get_data(as_text=True))
+            self.assertIn('name="tags" value="2" checked', response.get_data(as_text=True))
+            self.assertEqual(self.review_state([review_id]), before)
+        finally:
+            cur.execute("DROP TRIGGER reject_edit_tag")
+            cur.close()
+        self.assertEqual(self.client.post(f"/review/{review_id}/edit", data=data).status_code, 303)
+
+    def test_delete_own_review_get_confirms_without_deleting(self):
+        review_id = self.own_review_fixture()
+        before = self.review_state([review_id])
+        self.own_review_form(review_id, "delete")
+        html = self.client.get(f"/review/{review_id}/delete").get_data(as_text=True)
+        self.assertIn("Delete review permanently", html)
+        self.assertIn("Original &lt;script&gt;", html)
+        self.assertNotIn("<script>", html)
+        self.assertEqual(Links(html).links["Cancel"], f"/review/{review_id}")
+        self.assertEqual(self.review_state([review_id]), before)
+
+    def test_delete_own_review_removes_nested_content_and_all_related_rows(self):
+        review_id = self.own_review_fixture()
+        content_ids = self.review_thread_fixture(review_id)
+        unrelated = self.review_state([1, 10, 13])
+        data = self.own_review_form(review_id, "delete", user_id="1", content_id="1")
+        response = self.client.post(f"/review/{review_id}/delete", data=data)
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(urlsplit(response.location).path, "/")
+        self.assertEqual(self.review_state(content_ids), {key: [] for key in unrelated})
+        self.assertEqual(self.review_state([1, 10, 13]), unrelated)
+        self.assertEqual(self.client.get(f"/review/{review_id}").status_code, 404)
+        self.assertIn("Your review was deleted.", self.client.get(response.location).get_data(as_text=True))
+
+    def test_delete_own_review_handles_no_comments_and_moderated_reviews(self):
+        for status in ("visible", "hidden", "removed"):
+            with self.subTest(status=status):
+                review_id = self.own_review_fixture()
+                self.content_status(review_id, status)
+                data = self.own_review_form(review_id, "delete")
+                target = f"/review/{review_id}/delete"
+                self.assertEqual(self.client.post(target, data=data).status_code, 303)
+                self.assertTrue(all(rows == [] for rows in self.review_state([review_id]).values()))
+                self.assertEqual(self.client.post(target, data=data).status_code, 404)
+
+    def test_delete_own_review_rolls_back_comments_and_related_rows_on_failure(self):
+        review_id = self.own_review_fixture()
+        content_ids = self.review_thread_fixture(review_id)
+        data = self.own_review_form(review_id, "delete")
+        before = self.review_state(content_ids)
+        cur = self.server.cursor()
+        cur.execute("""
+            CREATE TRIGGER reject_review_delete BEFORE DELETE ON content FOR EACH ROW
+            BEGIN
+                IF OLD.content_type = 'review' THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Forced review delete failure';
+                END IF;
+            END
+        """)
+        try:
+            with self.assertLogs(self.app.logger, level="ERROR"):
+                response = self.client.post(f"/review/{review_id}/delete", data=data)
+            self.assertEqual(response.status_code, 500)
+            self.assertIn("Please try again.", response.get_data(as_text=True))
+            self.assertNotIn("Forced review delete failure", response.get_data(as_text=True))
+            self.assertEqual(self.review_state(content_ids), before)
+        finally:
+            cur.execute("DROP TRIGGER reject_review_delete")
+            cur.close()
+        self.assertEqual(self.client.post(f"/review/{review_id}/delete", data=data).status_code, 303)
+
 
 if __name__ == "__main__":
     unittest.main()

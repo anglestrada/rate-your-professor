@@ -186,6 +186,10 @@ def review_page(review_id):
 @bp.route("/admin/reports")
 @admin_required
 def admin_reports():
+    return render_admin_reports()
+
+
+def render_admin_reports(error=None):
     from .app import get_db
 
     db = get_db()
@@ -212,7 +216,69 @@ def admin_reports():
         cur.close()
         db.close()
 
-    return render_template("admin_reports.html", reports=reports, reasons=REPORT_REASONS)
+    csrf_token = session.setdefault("moderation_csrf_token", secrets.token_urlsafe(32))
+    return render_template("admin_reports.html", reports=reports, reasons=REPORT_REASONS,
+                           csrf_token=csrf_token, error=error)
+
+
+@bp.route("/admin/reports/<int:report_id>/resolve", methods=["POST"])
+@admin_required
+def resolve_report(report_id):
+    from .app import get_db
+
+    if not 1 <= report_id <= 4294967295:
+        abort(404)
+    expected_token = session.get("moderation_csrf_token", "")
+    submitted_token = request.form.get("csrf_token", "")
+    if not expected_token or not secrets.compare_digest(
+        submitted_token.encode("utf-8"), expected_token.encode("utf-8"),
+    ):
+        abort(400, description="Your form expired. Please reload the queue and try again.")
+    action = request.form.get("action")
+    if action not in ("hide", "remove", "resolve"):
+        abort(400, description="Choose a valid moderation action.")
+
+    db = get_db()
+    db.autocommit = False
+    cur = db.cursor(dictionary=True)
+    try:
+        cur.execute("SELECT content_id FROM report WHERE report_id = ?", (report_id,))
+        report = cur.fetchone()
+        if report is None:
+            abort(404)
+        content_id = report["content_id"]
+        # Serialize actions for the same content before checking the report again.
+        cur.execute("SELECT status FROM content WHERE content_id = ? FOR UPDATE", (content_id,))
+        content = cur.fetchone()
+        if content is None:
+            abort(404)
+        cur.execute("SELECT resolved_at FROM report WHERE report_id = ? FOR UPDATE", (report_id,))
+        report = cur.fetchone()
+        if report is None:
+            abort(404)
+        if report["resolved_at"] is not None:
+            abort(409, description="This report has already been resolved. Reload the queue.")
+        if action == "resolve":
+            cur.execute("UPDATE report SET resolved_at = NOW() WHERE report_id = ?", (report_id,))
+        else:
+            # Removing moderated content keeps its record for administrators.
+            status = "removed" if action == "remove" or content["status"] == "removed" else "hidden"
+            cur.execute("UPDATE content SET status = ? WHERE content_id = ?", (status, content_id))
+            cur.execute(
+                "UPDATE report SET resolved_at = NOW() WHERE content_id = ? AND resolved_at IS NULL",
+                (content_id,),
+            )
+        db.commit()
+    except mariadb.Error:
+        db.rollback()
+        current_app.logger.exception("Failed to resolve a report")
+        return render_admin_reports("We couldn't save the moderation action. Please try again."), 500
+    finally:
+        cur.close()
+        db.close()
+
+    flash("Report resolved." if action == "resolve" else "Content moderated and its open reports resolved.")
+    return redirect(url_for("reviews.admin_reports"), code=303)
 
 
 @bp.route("/review/<int:review_id>/report", methods=["GET", "POST"])

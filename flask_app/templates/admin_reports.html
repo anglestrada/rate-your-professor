@@ -4,6 +4,7 @@
 
 {% block content %}
   <h1>Moderation queue</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if reports %}
     <table>
       <thead>
@@ -17,6 +18,12 @@
               <p>Reported by {{ report.reporter }} on {{ report.created_at }}</p>
               <p>Reason: {{ reasons[report.reason] }}</p>
               <p>Summary: {{ report.summary or 'Not provided' }}</p>
+              <form method="post" action="{{ url_for('reviews.resolve_report', report_id=report.report_id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" name="action" value="hide">Hide content and resolve reports</button>
+                <button type="submit" name="action" value="remove">Remove content and resolve reports</button>
+                <button type="submit" name="action" value="resolve">Resolve this report only</button>
+              </form>
             </td>
             <td>
               <p>{% if report.parent_comment_id %}Reply{% else %}{{ report.content_type|capitalize }}{% endif %} #{{ report.content_id }} by {{ report.author }}</p>

@@ -401,7 +401,7 @@ class ReviewPageTests(unittest.TestCase):
         self.assertEqual(re.findall(r'<tr id="report-(\d+)">', html),
                          [str(oldest), str(same_time), str(newest)])
         self.assertEqual(self.report_rows(), before)
-        self.assertNotIn("<form", html)
+        self.assertIn('name="action" value="hide"', html)
 
     def test_admin_reports_omits_resolved_reports_and_shows_empty_queue(self):
         self.prepare_report_queue()
@@ -421,6 +421,123 @@ class ReviewPageTests(unittest.TestCase):
         html = self.client.get("/admin/reports").get_data(as_text=True)
         self.assertIn("No unresolved reports.", html)
         self.assertNotIn(f'id="report-{pending}"', html)
+
+    def moderation_data(self, action="hide"):
+        html = self.client.get("/admin/reports").get_data(as_text=True)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', html)
+        self.assertIsNotNone(token)
+        return {"csrf_token": token.group(1), "action": action}
+
+    def content_status(self, content_id, status=None):
+        self.server.rollback()
+        cur = self.server.cursor()
+        if status is not None:
+            cur.execute("UPDATE content SET status = ? WHERE content_id = ?", (status, content_id))
+            self.server.commit()
+        cur.execute("SELECT status FROM content WHERE content_id = ?", (content_id,))
+        result = cur.fetchone()[0]
+        cur.close()
+        return result
+
+    def test_moderation_requires_admin_and_post(self):
+        target = "/admin/reports/1/resolve"
+        with patch("flask_app.app.get_db") as get_db:
+            response = self.client.post(target)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(parse_qs(urlsplit(response.location).query)["next"], [target])
+        with self.client.session_transaction() as session:
+            session["user_id"] = 2
+            session["user_type"] = "user"
+        with patch("flask_app.app.get_db") as get_db:
+            self.assertEqual(self.client.post(target).status_code, 403)
+        get_db.assert_not_called()
+        self.assertEqual(self.client.get(target).status_code, 405)
+
+    def test_moderation_hides_review_and_resolves_only_its_open_reports(self):
+        self.prepare_report_queue()
+        first = self.add_queue_report(5)
+        second = self.add_queue_report(5)
+        other = self.add_queue_report(20)
+        self.addCleanup(self.content_status, 5, "visible")
+        response = self.client.post(f"/admin/reports/{first}/resolve", data=self.moderation_data())
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(urlsplit(response.location).path, "/admin/reports")
+        self.assertEqual(self.content_status(5), "hidden")
+        self.assertEqual(self.client.get("/review/5").status_code, 404)
+        html = self.client.get(response.location).get_data(as_text=True)
+        for report_id in (first, second):
+            self.assertNotIn(f'id="report-{report_id}"', html)
+        self.assertIn(f'id="report-{other}"', html)
+        self.server.rollback()
+        cur = self.server.cursor()
+        cur.execute("SELECT COUNT(*) FROM report WHERE report_id IN (?, ?) AND resolved_at IS NOT NULL", (first, second))
+        self.assertEqual(cur.fetchone()[0], 2)
+        cur.close()
+
+    def test_moderation_removes_comment_and_reply_from_public_page(self):
+        self.prepare_report_queue()
+        for content_id, body in ((20, "Voting test comment"), (21, "Voting test nested reply")):
+            with self.subTest(content_id=content_id):
+                report_id = self.add_queue_report(content_id)
+                self.addCleanup(self.content_status, content_id, "visible")
+                response = self.client.post(f"/admin/reports/{report_id}/resolve", data=self.moderation_data("remove"))
+                self.assertEqual(response.status_code, 303)
+                self.assertEqual(self.content_status(content_id), "removed")
+                page = self.client.get("/review/5")
+                self.assertEqual(page.status_code, 200)
+                self.assertNotIn(body, page.get_data(as_text=True))
+                if content_id == 20:
+                    self.assertIn("Voting test nested reply", page.get_data(as_text=True))
+
+    def test_moderation_can_resolve_one_report_without_changing_content(self):
+        self.prepare_report_queue()
+        first = self.add_queue_report(5)
+        second = self.add_queue_report(5)
+        response = self.client.post(f"/admin/reports/{first}/resolve", data=self.moderation_data("resolve"))
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(self.content_status(5), "visible")
+        html = self.client.get("/admin/reports").get_data(as_text=True)
+        self.assertNotIn(f'id="report-{first}"', html)
+        self.assertIn(f'id="report-{second}"', html)
+
+    def test_moderation_rejects_bad_tokens_actions_and_unavailable_reports(self):
+        self.prepare_report_queue()
+        report_id = self.add_queue_report(5)
+        resolved = self.add_queue_report(5, resolved=True)
+        data = self.moderation_data()
+        before = self.report_rows()
+        for changes in ({"csrf_token": ""}, {"csrf_token": "invalid"}, {"csrf_token": "\u00e9"},
+                        {"action": "delete"}, {"action": ""}):
+            with self.subTest(changes=changes):
+                self.assertEqual(self.client.post(f"/admin/reports/{report_id}/resolve", data={**data, **changes}).status_code, 400)
+        for target, status in ((999999, 404), (2 ** 40, 404), (resolved, 409)):
+            self.assertEqual(self.client.post(f"/admin/reports/{target}/resolve", data=data).status_code, status)
+        self.assertEqual(self.content_status(5), "visible")
+        self.assertEqual(self.report_rows(), before)
+
+    def test_moderation_failed_resolution_rolls_back_content_and_reports(self):
+        self.prepare_report_queue()
+        report_id = self.add_queue_report(5)
+        data = self.moderation_data()
+        before = self.report_rows()
+        cur = self.server.cursor()
+        cur.execute("""
+            CREATE TRIGGER reject_resolution BEFORE UPDATE ON report FOR EACH ROW
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Forced resolution failure'
+        """)
+        try:
+            with self.assertLogs(self.app.logger, level="ERROR"):
+                response = self.client.post(f"/admin/reports/{report_id}/resolve", data=data)
+            self.assertEqual(response.status_code, 500)
+            self.assertIn("Please try again.", response.get_data(as_text=True))
+            self.assertNotIn("Forced resolution failure", response.get_data(as_text=True))
+            self.assertEqual(self.content_status(5), "visible")
+            self.assertEqual(self.report_rows(), before)
+        finally:
+            cur.execute("DROP TRIGGER reject_resolution")
+            cur.close()
+        self.addCleanup(self.content_status, 5, "visible")
+        self.assertEqual(self.client.post(f"/admin/reports/{report_id}/resolve", data=data).status_code, 303)
 
     def test_public_review_details_and_score(self):
         response = self.client.get("/review/1")

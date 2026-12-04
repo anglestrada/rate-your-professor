@@ -153,8 +153,12 @@ first, beside the reported review, comment or reply. Each entry includes the
 reporter, reason, optional summary, date, content author and current status.
 Hidden and removed content remains available in this queue while its reports
 are unresolved. Admins have a Moderation queue link in the navigation.
-Hiding/removing content and resolving reports will be added in the second half
-of #33.
+Admins can hide or remove content and resolve all its open reports in one
+transaction, or resolve a single report while keeping the content as it is.
+Actions require a form token and POST; a failed save rolls back both changes.
+Hidden/removed content disappears from public Flask pages and the PHP professor
+page, which already filters for visible content. Removed content remains in
+the database for moderation history.
 
 The integration tests require a real, isolated MariaDB server. They create a
 unique `ryp_review_test_...` database, load `sql/tables.sql`, add test fixtures
@@ -186,6 +190,8 @@ reasons, summary limits, confirmation, invalid form tokens and mismatched or
 unavailable targets, and retry after a failed save.
 Moderation queue checks cover admin access, the login return path, report and
 content details, escaped text, unresolved filtering and the empty queue.
+Action checks cover hiding/removing content, resolving reports, admin and form
+token protection, stale reports and rollback after a failed resolution.
 
 ## Working with the database
 

@@ -5,7 +5,7 @@ import mariadb
 from flask import (Blueprint, abort, current_app, flash, redirect,
                    render_template, request, session, url_for)
 
-from .auth import login_required
+from .auth import admin_required, login_required
 
 bp = Blueprint("reviews", __name__)
 
@@ -181,6 +181,38 @@ def new_review():
 def review_page(review_id):
     parent_id = parse_parent_comment_id(request.args.get("reply_to"))
     return render_review_page(review_id, parent_comment_id=parent_id)
+
+
+@bp.route("/admin/reports")
+@admin_required
+def admin_reports():
+    from .app import get_db
+
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    try:
+        cur.execute(
+            """
+            SELECT report.report_id, report.reason, report.summary,
+                   report.created_at, reporter.username AS reporter,
+                   content.content_id, content.content_type, content.body,
+                   content.status, author.username AS author,
+                   comment.parent_comment_id
+            FROM report
+            JOIN content ON content.content_id = report.content_id
+            JOIN users AS reporter ON reporter.user_id = report.reporter_id
+            JOIN users AS author ON author.user_id = content.user_id
+            LEFT JOIN comment ON comment.comment_id = content.content_id
+            WHERE report.resolved_at IS NULL
+            ORDER BY report.created_at, report.report_id
+            """
+        )
+        reports = cur.fetchall()
+    finally:
+        cur.close()
+        db.close()
+
+    return render_template("admin_reports.html", reports=reports, reasons=REPORT_REASONS)
 
 
 @bp.route("/review/<int:review_id>/report", methods=["GET", "POST"])

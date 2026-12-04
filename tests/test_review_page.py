@@ -114,6 +114,11 @@ class ReviewPageTests(unittest.TestCase):
             "INSERT INTO users (user_id, email, username, password_hash) VALUES (?, ?, ?, ?)",
             [(n, f"student{n}@example.com", f"student{n}", password_hash) for n in (1, 2, 3)],
         )
+        cur.execute(
+            "INSERT INTO users (user_id, email, username, password_hash, user_type) "
+            "VALUES (4, 'admin@example.com', 'moderator', ?, 'admin')",
+            (password_hash,),
+        )
         cur.executemany(
             "INSERT INTO content (content_id, user_id, content_type, body, status) VALUES (?, 1, ?, ?, ?)",
             [(1, 'review', 'Helpful <script>alert(1)</script>', 'visible'),
@@ -281,6 +286,141 @@ class ReviewPageTests(unittest.TestCase):
         rows = cur.fetchall()
         cur.close()
         return rows
+
+    def prepare_report_queue(self):
+        self.server.rollback()
+        cur = self.server.cursor()
+        cur.execute("SELECT report_id FROM report WHERE resolved_at IS NULL")
+        existing_ids = [row[0] for row in cur.fetchall()]
+        cur.execute("UPDATE report SET resolved_at = NOW() WHERE resolved_at IS NULL")
+        self.server.commit()
+        cur.close()
+
+        def restore_reports():
+            cur = self.server.cursor()
+            for report_id in existing_ids:
+                cur.execute("UPDATE report SET resolved_at = NULL WHERE report_id = ?", (report_id,))
+            self.server.commit()
+            cur.close()
+
+        self.addCleanup(restore_reports)
+        with self.client.session_transaction() as session:
+            session["user_id"] = 4
+            session["username"] = "moderator"
+            session["user_type"] = "admin"
+
+    def add_queue_report(self, content_id, summary=None, resolved=False, created_at="2026-11-01 10:00:00"):
+        cur = self.server.cursor()
+        cur.execute(
+            "INSERT INTO report (reporter_id, content_id, reason, summary, created_at, resolved_at) "
+            "VALUES (2, ?, 'harassment', ?, ?, ?)",
+            (content_id, summary, created_at, created_at if resolved else None),
+        )
+        report_id = cur.lastrowid
+        self.server.commit()
+        cur.close()
+
+        def delete_report():
+            cur = self.server.cursor()
+            cur.execute("DELETE FROM report WHERE report_id = ?", (report_id,))
+            self.server.commit()
+            cur.close()
+
+        self.addCleanup(delete_report)
+        return report_id
+
+    def test_admin_reports_requires_login_and_returns_after_admin_login(self):
+        with patch("flask_app.app.get_db") as get_db:
+            response = self.client.get("/admin/reports")
+        get_db.assert_not_called()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(urlsplit(response.location).path, "/login")
+        self.assertEqual(parse_qs(urlsplit(response.location).query)["next"], ["/admin/reports"])
+        response = self.client.post(response.location, data={
+            "username": "moderator", "password": "ReviewTest123!", "next": "/admin/reports",
+        }, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.request.path, "/admin/reports")
+        self.assertEqual(Links(response.get_data(as_text=True)).links["Moderation queue"], "/admin/reports")
+
+    def test_admin_reports_refuses_non_admin_users(self):
+        for user_type in (None, "user"):
+            with self.subTest(user_type=user_type):
+                with self.client.session_transaction() as session:
+                    session.clear()
+                    session["user_id"] = 2
+                    if user_type:
+                        session["user_type"] = user_type
+                with patch("flask_app.app.get_db") as get_db:
+                    response = self.client.get("/admin/reports")
+                self.assertEqual(response.status_code, 403)
+                get_db.assert_not_called()
+                self.assertNotIn("Moderation queue", self.client.get("/review/1").get_data(as_text=True))
+        self.client.get("/logout")
+        self.assertNotIn("Moderation queue", self.client.get("/review/1").get_data(as_text=True))
+
+    def test_admin_reports_lists_review_comment_and_reply_with_report_details(self):
+        self.prepare_report_queue()
+        for content_id, label, body, summary in (
+            (1, "Review", 'Helpful <script>alert(1)</script>', '<script>alert("summary")</script>'),
+            (10, "Comment", "Visible comment", "Check this comment."),
+            (13, "Reply", "Visible reply", None),
+        ):
+            with self.subTest(content_id=content_id):
+                report_id = self.add_queue_report(content_id, summary=summary)
+                response = self.client.get("/admin/reports")
+                self.assertEqual(response.status_code, 200)
+                html = response.get_data(as_text=True)
+                row = html.split(f'<tr id="report-{report_id}">')[1].split("</tr>")[0]
+                for text in (f"Report #{report_id}", "Reported by student2 on 2026-11-01 10:00:00",
+                             "Reason: Harassment", f"{label} #{content_id} by student1",
+                             "Status: visible", str(escape(body)), str(escape(summary or "Not provided"))):
+                    self.assertIn(text, row)
+                self.assertNotIn("<script>", html)
+
+    def test_admin_reports_keeps_unresolved_reports_for_hidden_and_removed_content(self):
+        self.prepare_report_queue()
+        for content_id, status, body in (
+            (2, "hidden", "Hidden review"), (3, "removed", "Removed review"),
+            (11, "hidden", "Hidden comment"), (12, "removed", "Removed comment"),
+        ):
+            with self.subTest(content_id=content_id):
+                report_id = self.add_queue_report(content_id)
+                html = self.client.get("/admin/reports").get_data(as_text=True)
+                row = html.split(f'<tr id="report-{report_id}">')[1].split("</tr>")[0]
+                self.assertIn(f"Status: {status}", row)
+                self.assertIn(body, row)
+
+    def test_admin_reports_orders_oldest_first_and_keeps_separate_reports(self):
+        self.prepare_report_queue()
+        newest = self.add_queue_report(1, created_at="2026-11-03 10:00:00")
+        oldest = self.add_queue_report(1)
+        same_time = self.add_queue_report(10)
+        before = self.report_rows()
+        html = self.client.get("/admin/reports").get_data(as_text=True)
+        self.assertEqual(re.findall(r'<tr id="report-(\d+)">', html),
+                         [str(oldest), str(same_time), str(newest)])
+        self.assertEqual(self.report_rows(), before)
+        self.assertNotIn("<form", html)
+
+    def test_admin_reports_omits_resolved_reports_and_shows_empty_queue(self):
+        self.prepare_report_queue()
+        resolved = self.add_queue_report(1, summary="Already handled", resolved=True)
+        response = self.client.get("/admin/reports")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("No unresolved reports.", html)
+        self.assertNotIn(f'id="report-{resolved}"', html)
+        self.assertNotIn("Already handled", html)
+        pending = self.add_queue_report(10)
+        self.assertIn(f'id="report-{pending}"', self.client.get("/admin/reports").get_data(as_text=True))
+        cur = self.server.cursor()
+        cur.execute("UPDATE report SET resolved_at = NOW() WHERE report_id = ?", (pending,))
+        self.server.commit()
+        cur.close()
+        html = self.client.get("/admin/reports").get_data(as_text=True)
+        self.assertIn("No unresolved reports.", html)
+        self.assertNotIn(f'id="report-{pending}"', html)
 
     def test_public_review_details_and_score(self):
         response = self.client.get("/review/1")

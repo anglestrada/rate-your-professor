@@ -148,6 +148,14 @@ remain unresolved for moderation, and show a confirmation after saving.
 Comment targets must be visible and belong to the visible review. Errors
 preserve the selected reason, summary and reported target for retry.
 
+`/admin/reports` requires an admin login and lists unresolved reports, oldest
+first, beside the reported review, comment or reply. Each entry includes the
+reporter, reason, optional summary, date, content author and current status.
+Hidden and removed content remains available in this queue while its reports
+are unresolved. Admins have a Moderation queue link in the navigation.
+Hiding/removing content and resolving reports will be added in the second half
+of #33.
+
 The integration tests require a real, isolated MariaDB server. They create a
 unique `ryp_review_test_...` database, load `sql/tables.sql`, add test fixtures
 and drop that database afterward. The test account needs permission to create
@@ -176,6 +184,8 @@ targets, and rollback after a failed update.
 Report checks cover reviews, comments and replies, login, reporter identity,
 reasons, summary limits, confirmation, invalid form tokens and mismatched or
 unavailable targets, and retry after a failed save.
+Moderation queue checks cover admin access, the login return path, report and
+content details, escaped text, unresolved filtering and the empty queue.
 
 ## Working with the database
 

@@ -117,9 +117,9 @@ To stop the tunnel: `pkill -f "ssh -f -N artemis-tunnel"`.
 
 ## Review tests
 
-`/review/<id>` is public. Adding comments or replying requires login, and
-signing in returns visitors to the review or selected comment. Voting and
-reporting are handled by their separate issues.
+`/review/<id>` is public. Adding comments, replying or voting requires login,
+and signing in returns visitors to the review or selected comment. Reporting
+is handled by its separate issue.
 `get_db()` stays in `flask_app/app.py`; the auth and review routes import it
 inside their handlers to avoid circular imports during startup.
 
@@ -133,6 +133,13 @@ and `comment` rows in one transaction. Replies set `parent_comment_id`, which
 must identify a visible comment on the same visible review. Replies appear
 under their parent; visible replies remain readable if a parent is moderated.
 Validation or database errors keep the text and selected parent for retry.
+
+Voting uses `/review/<id>/vote` for reviews and
+`/review/<id>/comment/<comment_id>/vote` for comments and nested replies.
+Users can upvote or downvote, change direction, or click the selected vote
+again to remove it. Each user has at most one vote per piece of content.
+The page shows updated totals and the logged-in user's selected votes.
+Comment votes require a visible comment belonging to the visible review.
 
 The integration tests require a real, isolated MariaDB server. They create a
 unique `ryp_review_test_...` database, load `sql/tables.sql`, add test fixtures
@@ -156,6 +163,9 @@ checks cover saved rows and tags, optional fields, invalid inputs, preserved
 form values, form tokens, and rollback after a forced failure on the second
 tag insert. Comment and reply checks cover parent validation, nested display,
 login return paths, preserved form values, and forced transaction rollback.
+Voting checks cover reviews, comments and nested replies, toggling, per-user
+totals, login protection, invalid inputs and tokens, unavailable or mismatched
+targets, and rollback after a failed update.
 
 ## Working with the database
 

@@ -38,6 +38,8 @@ class CommentNesting(HTMLParser):
     def __init__(self, html):
         super().__init__()
         self.parents = {}
+        self.text = {}
+        self.buttons = {}
         self.stack = []
         self.feed(html)
 
@@ -45,10 +47,24 @@ class CommentNesting(HTMLParser):
         if tag == "li":
             comment_id = dict(attrs).get("id", "")
             if comment_id.startswith("comment-"):
+                self.text[comment_id] = []
+                self.buttons[comment_id] = []
                 self.parents[comment_id] = next(
                     (parent for parent in reversed(self.stack) if parent.startswith("comment-")), None,
                 )
             self.stack.append(comment_id)
+        elif tag == "button":
+            comment_id = self.current_comment()
+            if comment_id:
+                self.buttons[comment_id].append(dict(attrs))
+
+    def current_comment(self):
+        return next((parent for parent in reversed(self.stack) if parent.startswith("comment-")), None)
+
+    def handle_data(self, data):
+        comment_id = self.current_comment()
+        if comment_id:
+            self.text[comment_id].append(data)
 
     def handle_endtag(self, tag):
         if tag == "li" and self.stack:
@@ -104,18 +120,24 @@ class ReviewPageTests(unittest.TestCase):
              (2, 'review', 'Hidden review', 'hidden'),
              (3, 'review', 'Removed review', 'removed'),
              (4, 'review', 'Empty review', 'visible'),
+             (5, 'review', 'Voting test review', 'visible'),
              (10, 'comment', 'Visible comment', 'visible'),
              (11, 'comment', 'Hidden comment', 'hidden'),
              (12, 'comment', 'Removed comment', 'removed'),
-             (13, 'comment', 'Visible reply', 'visible')],
+             (13, 'comment', 'Visible reply', 'visible'),
+             (20, 'comment', 'Voting test comment', 'visible'),
+             (21, 'comment', 'Voting test nested reply', 'visible'),
+             (22, 'comment', 'Hidden voting test comment', 'hidden'),
+             (23, 'comment', 'Removed voting test comment', 'removed')],
         )
         cur.executemany(
             "INSERT INTO review (review_id, teaching_id, rating, difficulty, would_retake) VALUES (?, 1, 5, 2, 1)",
-            [(n,) for n in (1, 2, 3, 4)],
+            [(n,) for n in (1, 2, 3, 4, 5)],
         )
         cur.executemany(
-            "INSERT INTO comment VALUES (?, 1, ?)",
-            [(10, None), (11, None), (12, None), (13, 10)],
+            "INSERT INTO comment VALUES (?, ?, ?)",
+            [(10, 1, None), (11, 1, None), (12, 1, None), (13, 1, 10),
+             (20, 5, None), (21, 5, 20), (22, 5, None), (23, 5, None)],
         )
         cur.execute("INSERT INTO tag VALUES (1, 'Clear'), (2, 'Helpful')")
         cur.execute("INSERT INTO review_tag VALUES (1, 1), (1, 2)")
@@ -193,6 +215,46 @@ class ReviewPageTests(unittest.TestCase):
         counts = cur.fetchone()
         cur.close()
         return counts
+
+    def clear_test_votes(self):
+        self.server.rollback()
+        cur = self.server.cursor()
+        cur.execute("DELETE FROM vote WHERE content_id IN (5, 20, 21)")
+        self.server.commit()
+        cur.close()
+
+    def prepare_vote_test(self):
+        self.clear_test_votes()
+        self.addCleanup(self.clear_test_votes)
+
+    def new_vote_data(self, user_id=2, value="1"):
+        with self.client.session_transaction() as session:
+            session.clear()
+            session["user_id"] = user_id
+            session["username"] = f"student{user_id}"
+        response = self.client.get("/review/5")
+        self.assertEqual(response.status_code, 200)
+        token = re.search(r'name="vote_csrf_token" value="([^"]+)"', response.get_data(as_text=True))
+        self.assertIsNotNone(token)
+        return {"vote_csrf_token": token.group(1), "value": value}
+
+    def votes_for_content(self, content_id=5):
+        self.server.rollback()
+        cur = self.server.cursor()
+        cur.execute("SELECT user_id, value FROM vote WHERE content_id = ? ORDER BY user_id", (content_id,))
+        rows = cur.fetchall()
+        cur.close()
+        return rows
+
+    def assert_comment_vote(self, html, comment_id, score, selection):
+        nesting = CommentNesting(html)
+        key = f"comment-{comment_id}"
+        self.assertIn(f"Score: {score}", "".join(nesting.text[key]))
+        pressed = {button["value"]: button["aria-pressed"] for button in nesting.buttons[key]}
+        self.assertEqual(pressed, {
+            "1": "true" if selection == 1 else "false",
+            "-1": "true" if selection == -1 else "false",
+        })
 
     def test_public_review_details_and_score(self):
         response = self.client.get("/review/1")
@@ -467,6 +529,263 @@ class ReviewPageTests(unittest.TestCase):
         self.assertIn("Visible child of a moderated comment", html)
         self.assertNotIn("Hidden comment", html)
         self.assertIsNone(CommentNesting(html).parents[f"comment-{comment_id}"])
+
+    def test_review_vote_requires_login_and_get_never_changes_votes(self):
+        self.prepare_vote_test()
+        response = self.client.post("/review/5/vote", data={"value": "1"})
+        self.assertEqual(response.status_code, 302)
+        target = urlsplit(response.location)
+        self.assertEqual(target.path, "/login")
+        self.assertEqual(parse_qs(target.query)["next"], ["/review/5/vote"])
+        response = self.client.post(response.location, data={
+            "username": "student2", "password": "ReviewTest123!", "next": "/review/5/vote",
+        }, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.request.path, "/review/5")
+        self.assertIn('action="/review/5/vote"', response.get_data(as_text=True))
+        self.assertEqual(self.client.get("/review/5/vote?value=1").status_code, 302)
+        self.assertEqual(self.votes_for_content(), [])
+
+    def test_comment_and_nested_reply_votes_create_change_and_toggle(self):
+        self.prepare_vote_test()
+        data = self.new_vote_data()
+        data.update(user_id="3", content_id="5")
+        for comment_id in (20, 21):
+            for value, expected in (("1", 1), ("-1", -1), ("-1", None), ("1", 1), ("1", None)):
+                with self.subTest(comment_id=comment_id, value=value, expected=expected):
+                    response = self.client.post(
+                        f"/review/5/comment/{comment_id}/vote", data={**data, "value": value},
+                    )
+                    self.assertEqual(response.status_code, 303)
+                    target = urlsplit(response.location)
+                    self.assertEqual((target.path, target.fragment), ("/review/5", f"comment-{comment_id}"))
+                    self.assertEqual(self.votes_for_content(comment_id), [(2, expected)] if expected else [])
+                    page = self.client.get(response.location)
+                    self.assertEqual(page.status_code, 200)
+                    html = page.get_data(as_text=True)
+                    self.assert_comment_vote(html, comment_id, expected or 0, expected)
+                    self.assertEqual(CommentNesting(html).parents["comment-21"], "comment-20")
+                    self.assertEqual(self.votes_for_content(5), [])
+
+    def test_comment_votes_are_isolated_by_user_and_content(self):
+        self.prepare_vote_test()
+        data = self.new_vote_data(user_id=2)
+        self.assertEqual(self.client.post("/review/5/comment/20/vote", data=data).status_code, 303)
+        data = self.new_vote_data(user_id=3, value="-1")
+        response = self.client.post("/review/5/comment/20/vote", data=data, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assert_comment_vote(response.get_data(as_text=True), 20, 0, -1)
+        data = self.new_vote_data(user_id=2)
+        self.assertEqual(self.client.post("/review/5/comment/21/vote", data=data).status_code, 303)
+        self.assertEqual(self.client.post("/review/5/vote", data=data).status_code, 303)
+        html = self.client.get("/review/5").get_data(as_text=True)
+        self.assert_comment_vote(html, 20, 0, 1)
+        self.assert_comment_vote(html, 21, 1, 1)
+        self.assertEqual(self.votes_for_content(20), [(2, 1), (3, -1)])
+        self.assertEqual(self.votes_for_content(21), [(2, 1)])
+        self.assertEqual(self.votes_for_content(5), [(2, 1)])
+
+    def test_comment_vote_requires_login_and_get_never_votes(self):
+        self.prepare_vote_test()
+        target_url = "/review/5/comment/21/vote"
+        html = self.client.get("/review/5").get_data(as_text=True)
+        self.assertIn("Log in to vote", html)
+        for method in ("GET", "POST"):
+            response = self.client.open(target_url, method=method)
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(urlsplit(response.location).path, "/login")
+            self.assertEqual(parse_qs(urlsplit(response.location).query)["next"], [target_url])
+        response = self.client.post(response.location, data={
+            "username": "student2", "password": "ReviewTest123!", "next": target_url,
+        }, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.request.path, "/review/5")
+        self.assertIn('action="/review/5/comment/21/vote#comment-21"', response.get_data(as_text=True))
+        self.assertEqual(self.client.get(target_url + "?value=1").status_code, 302)
+        self.assertEqual(self.votes_for_content(21), [])
+
+    def test_comment_vote_rejects_invalid_values_and_tokens(self):
+        self.prepare_vote_test()
+        data = self.new_vote_data()
+        for changes, message in (
+            ({"value": "0"}, "Please choose Upvote or Downvote."),
+            ({"value": "up"}, "Please choose Upvote or Downvote."),
+            ({"vote_csrf_token": ""}, "Your form expired."),
+            ({"vote_csrf_token": "\u00e9"}, "Your form expired."),
+        ):
+            with self.subTest(error=message):
+                response = self.client.post("/review/5/comment/20/vote", data={**data, **changes})
+                self.assertEqual(response.status_code, 400)
+                html = response.get_data(as_text=True)
+                self.assertIn(message, "".join(CommentNesting(html).text["comment-20"]))
+                self.assertEqual(self.votes_for_content(20), [])
+
+    def test_comment_vote_rejects_unavailable_and_cross_review_targets(self):
+        self.prepare_vote_test()
+        data = self.new_vote_data()
+        for review_id, comment_id in (
+            (5, 22), (5, 23), (5, 999999), (5, 5), (5, 10), (1, 20),
+            (2, 20), (3, 20), (999999, 20), (5, 2 ** 40), (2 ** 40, 20),
+        ):
+            with self.subTest(review_id=review_id, comment_id=comment_id):
+                response = self.client.post(f"/review/{review_id}/comment/{comment_id}/vote", data=data)
+                self.assertEqual(response.status_code, 404)
+                self.assertEqual(self.votes_for_content(20), [])
+                self.assertEqual(self.votes_for_content(21), [])
+
+    def test_comment_vote_failed_update_keeps_the_existing_vote(self):
+        self.prepare_vote_test()
+        data = self.new_vote_data()
+        target_url = "/review/5/comment/20/vote"
+        self.assertEqual(self.client.post(target_url, data=data).status_code, 303)
+        cur = self.server.cursor()
+        cur.execute("""
+            CREATE TRIGGER reject_comment_vote_change
+            BEFORE UPDATE ON vote FOR EACH ROW
+            BEGIN
+                IF NEW.content_id = 20 THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Forced comment vote failure';
+                END IF;
+            END
+        """)
+        try:
+            with self.assertLogs(self.app.logger, level="ERROR"):
+                response = self.client.post(target_url, data={**data, "value": "-1"})
+            self.assertEqual(response.status_code, 500)
+            html = response.get_data(as_text=True)
+            self.assertIn("We couldn't save your vote.", "".join(CommentNesting(html).text["comment-20"]))
+            self.assertNotIn("Forced comment vote failure", html)
+            self.assert_comment_vote(html, 20, 1, 1)
+            self.assertEqual(self.votes_for_content(20), [(2, 1)])
+        finally:
+            cur.execute("DROP TRIGGER reject_comment_vote_change")
+            cur.close()
+        self.assertEqual(self.client.post(target_url, data={**data, "value": "-1"}).status_code, 303)
+        self.assertEqual(self.votes_for_content(20), [(2, -1)])
+
+    def test_comment_vote_allows_visible_reply_when_parent_is_moderated(self):
+        self.prepare_vote_test()
+        data = self.new_vote_data()
+        cur = self.server.cursor()
+        cur.execute("UPDATE content SET status = 'hidden' WHERE content_id = 20")
+        self.server.commit()
+        try:
+            response = self.client.post("/review/5/comment/21/vote", data=data, follow_redirects=True)
+            self.assertEqual(response.status_code, 200)
+            html = response.get_data(as_text=True)
+            self.assert_comment_vote(html, 21, 1, 1)
+            self.assertIsNone(CommentNesting(html).parents["comment-21"])
+            self.assertNotIn("Voting test comment", html)
+            self.assertEqual(self.client.post("/review/5/comment/20/vote", data=data).status_code, 404)
+        finally:
+            cur.execute("UPDATE content SET status = 'visible' WHERE content_id = 20")
+            self.server.commit()
+            cur.close()
+
+    def test_review_vote_creates_changes_and_removes_one_vote_per_user(self):
+        self.prepare_vote_test()
+        data = self.new_vote_data()
+        data.update(user_id="3", content_id="10")  # The route and session decide these IDs.
+        for value, expected in (("1", 1), ("-1", -1), ("-1", None), ("1", 1), ("1", None)):
+            with self.subTest(value=value, expected=expected):
+                response = self.client.post("/review/5/vote", data={**data, "value": value})
+                self.assertEqual(response.status_code, 303)
+                target = urlsplit(response.location)
+                self.assertEqual(target.path, "/review/5")
+                self.assertEqual(target.fragment, "review-votes")
+                self.assertEqual(self.votes_for_content(), [(2, expected)] if expected is not None else [])
+                page = self.client.get(response.location)
+                self.assertEqual(page.status_code, 200)
+                html = page.get_data(as_text=True)
+                self.assertIn(f"Score: {expected or 0}", html)
+                for button_value in (1, -1):
+                    pressed = "true" if expected == button_value else "false"
+                    self.assertIn(f'value="{button_value}" aria-pressed="{pressed}"', html)
+                if expected is None:
+                    self.assertNotIn("(selected)", html)
+                else:
+                    self.assertIn("Upvote (selected)" if expected == 1 else "Downvote (selected)", html)
+
+    def test_review_vote_totals_and_selection_are_separate_for_each_user(self):
+        self.prepare_vote_test()
+        data = self.new_vote_data(user_id=2, value="1")
+        self.assertEqual(self.client.post("/review/5/vote", data=data).status_code, 303)
+        data = self.new_vote_data(user_id=3, value="-1")
+        response = self.client.post("/review/5/vote", data=data, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Score: 0", response.get_data(as_text=True))
+        self.assertIn("Downvote (selected)", response.get_data(as_text=True))
+        self.assertEqual(self.votes_for_content(), [(2, 1), (3, -1)])
+        self.new_vote_data(user_id=2)
+        html = self.client.get("/review/5").get_data(as_text=True)
+        self.assertIn("Score: 0", html)
+        self.assertIn("Upvote (selected)", html)
+        self.assertEqual(self.votes_for_content(1), [(1, 1), (2, 1), (3, -1)])
+
+    def test_review_vote_rejects_invalid_values_without_saving(self):
+        self.prepare_vote_test()
+        data = self.new_vote_data()
+        for value in (None, "", "0", "2", "-2", "up", "1.0", "\u00e9"):
+            with self.subTest(value=value):
+                submitted = {**data, "value": value}
+                if value is None:
+                    submitted.pop("value")
+                response = self.client.post("/review/5/vote", data=submitted)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("Please choose Upvote or Downvote.", response.get_data(as_text=True))
+                self.assertEqual(self.votes_for_content(), [])
+
+    def test_review_vote_rejects_missing_or_invalid_form_tokens(self):
+        self.prepare_vote_test()
+        data = self.new_vote_data()
+        for token in (None, "invalid", "\u00e9"):
+            with self.subTest(token=token):
+                submitted = {**data, "vote_csrf_token": token}
+                if token is None:
+                    submitted.pop("vote_csrf_token")
+                response = self.client.post("/review/5/vote", data=submitted)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("Your form expired.", response.get_data(as_text=True))
+                self.assertEqual(self.votes_for_content(), [])
+
+    def test_review_vote_rejects_unavailable_reviews_and_comment_ids(self):
+        self.prepare_vote_test()
+        data = self.new_vote_data()
+        for review_id in (2, 3, 999999, 10):
+            with self.subTest(review_id=review_id):
+                response = self.client.post(f"/review/{review_id}/vote", data=data)
+                self.assertEqual(response.status_code, 404)
+                self.assertEqual(self.votes_for_content(review_id), [])
+
+    def test_review_vote_failed_update_preserves_the_existing_vote(self):
+        self.prepare_vote_test()
+        data = self.new_vote_data()
+        self.assertEqual(self.client.post("/review/5/vote", data=data).status_code, 303)
+        cur = self.server.cursor()
+        cur.execute("""
+            CREATE TRIGGER reject_review_vote_change
+            BEFORE UPDATE ON vote FOR EACH ROW
+            BEGIN
+                IF NEW.content_id = 5 THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Forced vote update failure';
+                END IF;
+            END
+        """)
+        try:
+            with self.assertLogs(self.app.logger, level="ERROR"):
+                response = self.client.post("/review/5/vote", data={**data, "value": "-1"})
+            self.assertEqual(response.status_code, 500)
+            html = response.get_data(as_text=True)
+            self.assertIn("We couldn&#39;t save your vote. Please try again.", html)
+            self.assertNotIn("Forced vote update failure", html)
+            self.assertIn("Score: 1", html)
+            self.assertIn("Upvote (selected)", html)
+            self.assertEqual(self.votes_for_content(), [(2, 1)])
+        finally:
+            cur.execute("DROP TRIGGER reject_review_vote_change")
+            cur.close()
+        self.assertEqual(self.client.post("/review/5/vote", data={**data, "value": "-1"}).status_code, 303)
+        self.assertEqual(self.votes_for_content(), [(2, -1)])
 
     def test_review_without_tags_votes_or_comments(self):
         response = self.client.get("/review/4")

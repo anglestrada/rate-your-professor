@@ -5,7 +5,7 @@ import mariadb
 from flask import (Blueprint, abort, current_app, flash, redirect,
                    render_template, request, session, url_for)
 
-from .auth import login_required
+from .auth import admin_required, login_required
 
 bp = Blueprint("reviews", __name__)
 
@@ -13,6 +13,15 @@ GRADE_OPTIONS = (
     "A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-",
     "D+", "D", "D-", "F", "CR", "NC", "W", "IP",
 )
+
+REPORT_REASONS = {
+    "spam": "Spam",
+    "harassment": "Harassment",
+    "personal attack": "Personal attack",
+    "off-topic": "Off-topic",
+    "false information": "False information",
+    "other": "Other",
+}
 
 
 def logged_in():
@@ -95,6 +104,25 @@ def save_review(db, cur, user_id, data):
         raise
 
 
+def review_form_options(cur):
+    cur.execute(
+        """
+        SELECT teaching.teaching_id, p.first_name, p.last_name,
+               c.subject, c.course_number, c.title AS course_title,
+               t.season, t.term_year
+        FROM teaching
+        JOIN professor AS p ON p.prof_id = teaching.prof_id
+        JOIN course AS c ON c.course_id = teaching.course_id
+        JOIN term AS t ON t.term_id = teaching.term_id
+        ORDER BY p.last_name, p.first_name, c.subject, c.course_number,
+                 t.term_year DESC, t.season
+        """
+    )
+    teaching_options = cur.fetchall()
+    cur.execute("SELECT tag_id, label FROM tag ORDER BY label")
+    return teaching_options, cur.fetchall()
+
+
 @bp.route("/review/new", methods=["GET", "POST"])
 @login_required
 def new_review():
@@ -109,22 +137,7 @@ def new_review():
     db = get_db()
     cur = db.cursor(dictionary=True)
     try:
-        cur.execute(
-            """
-            SELECT teaching.teaching_id, p.first_name, p.last_name,
-                   c.subject, c.course_number, c.title AS course_title,
-                   t.season, t.term_year
-            FROM teaching
-            JOIN professor AS p ON p.prof_id = teaching.prof_id
-            JOIN course AS c ON c.course_id = teaching.course_id
-            JOIN term AS t ON t.term_id = teaching.term_id
-            ORDER BY p.last_name, p.first_name, c.subject, c.course_number,
-                     t.term_year DESC, t.season
-            """
-        )
-        teaching_options = cur.fetchall()
-        cur.execute("SELECT tag_id, label FROM tag ORDER BY label")
-        tags = cur.fetchall()
+        teaching_options, tags = review_form_options(cur)
 
         if request.method == "POST":
             submitted_token = request.form.get("csrf_token", "")
@@ -172,6 +185,463 @@ def new_review():
 def review_page(review_id):
     parent_id = parse_parent_comment_id(request.args.get("reply_to"))
     return render_review_page(review_id, parent_comment_id=parent_id)
+
+
+def owned_review(cur, review_id, lock=False):
+    if not 1 <= review_id <= 4294967295:
+        abort(404)
+    query = """
+        SELECT r.*, content.user_id, content.body, content.status
+        FROM review AS r JOIN content ON content.content_id = r.review_id
+        WHERE r.review_id = ?
+    """
+    if lock:
+        query += " FOR UPDATE"
+    cur.execute(query, (review_id,))
+    review = cur.fetchone()
+    if review is None:
+        abort(404)
+    if review["user_id"] != session["user_id"]:
+        abort(403)
+    return review
+
+
+def update_review(db, cur, review_id, data):
+    """Save the review text, fields and replacement tags together."""
+    try:
+        cur.execute("UPDATE content SET body = ? WHERE content_id = ?", (data["body"], review_id))
+        cur.execute(
+            """
+            UPDATE review SET teaching_id = ?, rating = ?, difficulty = ?, grade = ?,
+                              attendance = ?, textbook = ?, would_retake = ?
+            WHERE review_id = ?
+            """,
+            (data["teaching_id"], data["rating"], data["difficulty"], data["grade"],
+             data["attendance"], data["textbook"], data["would_retake"], review_id),
+        )
+        cur.execute("DELETE FROM review_tag WHERE review_id = ?", (review_id,))
+        for tag_id in data["tag_ids"]:
+            cur.execute("INSERT INTO review_tag (review_id, tag_id) VALUES (?, ?)", (review_id, tag_id))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+
+@bp.route("/review/<int:review_id>/edit", methods=["GET", "POST"])
+@login_required
+def edit_review(review_id):
+    from .app import get_db
+
+    csrf_token = session.setdefault("edit_review_csrf_token", secrets.token_urlsafe(32))
+    errors = []
+    status = 200
+    db = get_db()
+    db.autocommit = False
+    cur = db.cursor(dictionary=True)
+    try:
+        review = owned_review(cur, review_id, lock=request.method == "POST")
+        teaching_options, tags = review_form_options(cur)
+        cur.execute("SELECT tag_id FROM review_tag WHERE review_id = ? ORDER BY tag_id", (review_id,))
+        selected_tags = [str(row["tag_id"]) for row in cur.fetchall()]
+        form = {key: "" if value is None else str(value) for key, value in review.items()}
+        if request.method == "POST":
+            form = request.form
+            selected_tags = form.getlist("tags")
+            if not secrets.compare_digest(form.get("csrf_token", "").encode("utf-8"), csrf_token.encode("utf-8")):
+                errors = ["Your form expired. Please reload this page and try again."]
+            else:
+                data, errors = validate_review(
+                    form, {option["teaching_id"] for option in teaching_options},
+                    {tag["tag_id"] for tag in tags},
+                )
+            if errors:
+                status = 400
+            else:
+                try:
+                    update_review(db, cur, review_id, data)
+                except mariadb.Error:
+                    current_app.logger.exception("Failed to update a review")
+                    errors = ["We couldn't update your review. Please try again."]
+                    status = 500
+                else:
+                    session.pop("edit_review_csrf_token", None)
+                    flash("Your review was updated.")
+                    destination = "reviews.review_page" if review["status"] == "visible" else "reviews.edit_review"
+                    return redirect(url_for(destination, review_id=review_id), code=303)
+    finally:
+        cur.close()
+        db.close()
+
+    return render_template(
+        "edit_review.html", review=review, teaching_options=teaching_options,
+        tags=tags, grades=GRADE_OPTIONS, form=form, selected_tags=selected_tags,
+        csrf_token=csrf_token, errors=errors,
+    ), status
+
+
+def delete_review_content(db, cur, review_id):
+    """Delete every comment's content before cascades remove its comment row."""
+    try:
+        cur.execute("SELECT comment_id FROM comment WHERE review_id = ? FOR UPDATE", (review_id,))
+        comment_ids = [row["comment_id"] for row in cur.fetchall()]
+        # Capture all IDs first: deleting a parent also cascades to child comment rows.
+        for comment_id in comment_ids:
+            cur.execute("DELETE FROM content WHERE content_id = ?", (comment_id,))
+        cur.execute("DELETE FROM content WHERE content_id = ?", (review_id,))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+
+@bp.route("/review/<int:review_id>/delete", methods=["GET", "POST"])
+@login_required
+def delete_review(review_id):
+    from .app import get_db
+
+    csrf_token = session.setdefault("delete_review_csrf_token", secrets.token_urlsafe(32))
+    errors = []
+    status = 200
+    db = get_db()
+    db.autocommit = False
+    cur = db.cursor(dictionary=True)
+    try:
+        review = owned_review(cur, review_id, lock=request.method == "POST")
+        if request.method == "POST":
+            if not secrets.compare_digest(request.form.get("csrf_token", "").encode("utf-8"), csrf_token.encode("utf-8")):
+                errors = ["Your form expired. Please reload this page and try again."]
+                status = 400
+            else:
+                try:
+                    delete_review_content(db, cur, review_id)
+                except mariadb.Error:
+                    current_app.logger.exception("Failed to delete a review")
+                    errors = ["We couldn't delete your review. Please try again."]
+                    status = 500
+                else:
+                    session.pop("delete_review_csrf_token", None)
+                    flash("Your review was deleted.")
+                    return redirect(url_for("test_conn"), code=303)
+    finally:
+        cur.close()
+        db.close()
+
+    return render_template("delete_review.html", review=review, csrf_token=csrf_token, errors=errors), status
+
+
+@bp.route("/admin/reports")
+@admin_required
+def admin_reports():
+    return render_admin_reports()
+
+
+def render_admin_reports(error=None):
+    from .app import get_db
+
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    try:
+        cur.execute(
+            """
+            SELECT report.report_id, report.reason, report.summary,
+                   report.created_at, reporter.username AS reporter,
+                   content.content_id, content.content_type, content.body,
+                   content.status, author.username AS author,
+                   comment.parent_comment_id
+            FROM report
+            JOIN content ON content.content_id = report.content_id
+            JOIN users AS reporter ON reporter.user_id = report.reporter_id
+            JOIN users AS author ON author.user_id = content.user_id
+            LEFT JOIN comment ON comment.comment_id = content.content_id
+            WHERE report.resolved_at IS NULL
+            ORDER BY report.created_at, report.report_id
+            """
+        )
+        reports = cur.fetchall()
+    finally:
+        cur.close()
+        db.close()
+
+    csrf_token = session.setdefault("moderation_csrf_token", secrets.token_urlsafe(32))
+    return render_template("admin_reports.html", reports=reports, reasons=REPORT_REASONS,
+                           csrf_token=csrf_token, error=error)
+
+
+@bp.route("/admin/reports/<int:report_id>/resolve", methods=["POST"])
+@admin_required
+def resolve_report(report_id):
+    from .app import get_db
+
+    if not 1 <= report_id <= 4294967295:
+        abort(404)
+    expected_token = session.get("moderation_csrf_token", "")
+    submitted_token = request.form.get("csrf_token", "")
+    if not expected_token or not secrets.compare_digest(
+        submitted_token.encode("utf-8"), expected_token.encode("utf-8"),
+    ):
+        abort(400, description="Your form expired. Please reload the queue and try again.")
+    action = request.form.get("action")
+    if action not in ("hide", "remove", "resolve"):
+        abort(400, description="Choose a valid moderation action.")
+
+    db = get_db()
+    db.autocommit = False
+    cur = db.cursor(dictionary=True)
+    try:
+        cur.execute("SELECT content_id FROM report WHERE report_id = ?", (report_id,))
+        report = cur.fetchone()
+        if report is None:
+            abort(404)
+        content_id = report["content_id"]
+        # Serialize actions for the same content before checking the report again.
+        cur.execute("SELECT status FROM content WHERE content_id = ? FOR UPDATE", (content_id,))
+        content = cur.fetchone()
+        if content is None:
+            abort(404)
+        cur.execute("SELECT resolved_at FROM report WHERE report_id = ? FOR UPDATE", (report_id,))
+        report = cur.fetchone()
+        if report is None:
+            abort(404)
+        if report["resolved_at"] is not None:
+            abort(409, description="This report has already been resolved. Reload the queue.")
+        if action == "resolve":
+            cur.execute("UPDATE report SET resolved_at = NOW() WHERE report_id = ?", (report_id,))
+        else:
+            # Removing moderated content keeps its record for administrators.
+            status = "removed" if action == "remove" or content["status"] == "removed" else "hidden"
+            cur.execute("UPDATE content SET status = ? WHERE content_id = ?", (status, content_id))
+            cur.execute(
+                "UPDATE report SET resolved_at = NOW() WHERE content_id = ? AND resolved_at IS NULL",
+                (content_id,),
+            )
+        db.commit()
+    except mariadb.Error:
+        db.rollback()
+        current_app.logger.exception("Failed to resolve a report")
+        return render_admin_reports("We couldn't save the moderation action. Please try again."), 500
+    finally:
+        cur.close()
+        db.close()
+
+    flash("Report resolved." if action == "resolve" else "Content moderated and its open reports resolved.")
+    return redirect(url_for("reviews.admin_reports"), code=303)
+
+
+@bp.route("/review/<int:review_id>/report", methods=["GET", "POST"])
+@login_required
+def report_review(review_id):
+    return handle_report(review_id)
+
+
+@bp.route("/review/<int:review_id>/comment/<int:comment_id>/report", methods=["GET", "POST"])
+@login_required
+def report_comment(review_id, comment_id):
+    return handle_report(review_id, comment_id)
+
+
+def handle_report(review_id, comment_id=None):
+    from .app import get_db
+
+    if not 1 <= review_id <= 4294967295 or (comment_id is not None and not 1 <= comment_id <= 4294967295):
+        abort(404)
+    report_action = url_for("reviews.report_review", review_id=review_id)
+    return_url = url_for("reviews.review_page", review_id=review_id)
+    if comment_id is not None:
+        report_action = url_for("reviews.report_comment", review_id=review_id, comment_id=comment_id)
+        return_url = url_for("reviews.review_page", review_id=review_id, _anchor=f"comment-{comment_id}")
+    csrf_token = session.get("report_csrf_token")
+    if csrf_token is None:
+        csrf_token = secrets.token_urlsafe(32)
+        session["report_csrf_token"] = csrf_token
+    errors = []
+    status = 200
+    db = get_db()
+    db.autocommit = False
+    cur = db.cursor(dictionary=True)
+    try:
+        query = """
+            SELECT r.review_id, content.body, p.first_name, p.last_name
+            FROM review AS r
+            JOIN content ON content.content_id = r.review_id
+            JOIN teaching ON teaching.teaching_id = r.teaching_id
+            JOIN professor AS p ON p.prof_id = teaching.prof_id
+            WHERE r.review_id = ? AND content.status = 'visible'
+        """
+        if request.method == "POST":
+            query += " FOR UPDATE"
+        cur.execute(query, (review_id,))
+        reported_review = cur.fetchone()
+        if reported_review is None:
+            abort(404)
+
+        reported_comment = None
+        if comment_id is not None:
+            query = """
+                SELECT c.comment_id, content.body, u.username
+                FROM comment AS c
+                JOIN content ON content.content_id = c.comment_id
+                JOIN users AS u ON u.user_id = content.user_id
+                WHERE c.comment_id = ? AND c.review_id = ? AND content.status = 'visible'
+            """
+            if request.method == "POST":
+                query += " FOR UPDATE"
+            cur.execute(query, (comment_id, review_id))
+            reported_comment = cur.fetchone()
+            if reported_comment is None:
+                abort(404, description="Comment not found.")
+
+        if request.method == "POST":
+            submitted_token = request.form.get("report_csrf_token", "")
+            reason = request.form.get("reason", "").strip()
+            summary = request.form.get("summary", "").strip() or None
+            if not secrets.compare_digest(submitted_token.encode("utf-8"), csrf_token.encode("utf-8")):
+                errors = ["Your form expired. Please reload this page and try again."]
+            else:
+                if reason not in REPORT_REASONS:
+                    errors.append("Please choose a reason for your report.")
+                if summary is not None and len(summary) > 500:
+                    errors.append("Please keep the summary to 500 characters or fewer.")
+            if errors:
+                status = 400
+            else:
+                try:
+                    cur.execute(
+                        "INSERT INTO report (reporter_id, content_id, reason, summary) VALUES (?, ?, ?, ?)",
+                        (session["user_id"], comment_id if comment_id is not None else review_id, reason, summary),
+                    )
+                    db.commit()
+                except mariadb.Error:
+                    db.rollback()
+                    current_app.logger.exception("Failed to save a report")
+                    errors = ["We couldn't submit your report. Please try again."]
+                    status = 500
+                else:
+                    session.pop("report_csrf_token", None)
+                    flash("Your report was submitted. Thank you.")
+                    return redirect(return_url, code=303)
+    finally:
+        cur.close()
+        db.close()
+
+    return render_template(
+        "report_review.html",
+        reported_review=reported_review,
+        reported_comment=reported_comment,
+        report_action=report_action,
+        return_url=return_url,
+        reasons=REPORT_REASONS,
+        form=request.form,
+        errors=errors,
+        csrf_token=csrf_token,
+    ), status
+
+
+def save_vote(db, cur, content_id, user_id, value):
+    """Change a user's vote, or remove it when the same value is clicked."""
+    db.autocommit = False
+    try:
+        cur.execute(
+            "SELECT value FROM vote WHERE content_id = ? AND user_id = ? FOR UPDATE",
+            (content_id, user_id),
+        )
+        current_vote = cur.fetchone()
+        if current_vote is not None and current_vote["value"] == value:
+            cur.execute("DELETE FROM vote WHERE content_id = ? AND user_id = ?", (content_id, user_id))
+        else:
+            cur.execute(
+                """
+                INSERT INTO vote (content_id, user_id, value) VALUES (?, ?, ?)
+                ON DUPLICATE KEY UPDATE value = VALUES(value)
+                """,
+                (content_id, user_id, value),
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+
+@bp.route("/review/<int:review_id>/vote", methods=["GET", "POST"])
+@login_required
+def vote_review(review_id):
+    return handle_vote(review_id)
+
+
+@bp.route("/review/<int:review_id>/comment/<int:comment_id>/vote", methods=["GET", "POST"])
+@login_required
+def vote_comment(review_id, comment_id):
+    return handle_vote(review_id, comment_id)
+
+
+def handle_vote(review_id, comment_id=None):
+    from .app import get_db
+
+    if not 1 <= review_id <= 4294967295 or (comment_id is not None and not 1 <= comment_id <= 4294967295):
+        abort(404)
+    anchor = f"comment-{comment_id}" if comment_id is not None else "review-votes"
+
+    # Login returns with GET; only an explicit POST may change the vote.
+    if request.method == "GET":
+        return redirect(url_for("reviews.review_page", review_id=review_id, _anchor=anchor))
+
+    submitted_token = request.form.get("vote_csrf_token", "")
+    expected_token = session.get("vote_csrf_token", "")
+    value = request.form.get("value", "")
+    error = None
+    status = 400
+    db = get_db()
+    db.autocommit = False
+    cur = db.cursor(dictionary=True)
+    try:
+        # Lock the visible review so concurrent requests cannot race a toggle.
+        cur.execute(
+            """
+            SELECT r.review_id
+            FROM review AS r JOIN content AS c ON c.content_id = r.review_id
+            WHERE r.review_id = ? AND c.status = 'visible'
+            FOR UPDATE
+            """,
+            (review_id,),
+        )
+        if cur.fetchone() is None:
+            abort(404)
+
+        if comment_id is not None:
+            cur.execute(
+                """
+                SELECT c.comment_id
+                FROM comment AS c JOIN content ON content.content_id = c.comment_id
+                WHERE c.comment_id = ? AND c.review_id = ? AND content.status = 'visible'
+                FOR UPDATE
+                """,
+                (comment_id, review_id),
+            )
+            if cur.fetchone() is None:
+                abort(404, description="Comment not found.")
+
+        if not expected_token or not secrets.compare_digest(
+            submitted_token.encode("utf-8"), expected_token.encode("utf-8"),
+        ):
+            error = "Your form expired. Please reload this page and try again."
+        elif value not in ("1", "-1"):
+            error = "Please choose Upvote or Downvote."
+        else:
+            try:
+                content_id = comment_id if comment_id is not None else review_id
+                save_vote(db, cur, content_id, session["user_id"], int(value))
+            except mariadb.Error:
+                current_app.logger.exception("Failed to save a vote")
+                error = "We couldn't save your vote. Please try again."
+                status = 500
+            else:
+                return redirect(url_for(
+                    "reviews.review_page", review_id=review_id, _anchor=anchor,
+                ), code=303)
+    finally:
+        cur.close()
+        db.close()
+    return render_review_page(review_id, vote_error=error, vote_error_comment_id=comment_id), status
 
 
 def parse_parent_comment_id(value):
@@ -299,7 +769,8 @@ def new_comment(review_id):
     ), status
 
 
-def render_review_page(review_id, comment_error=None, comment_body="", parent_comment_id=None):
+def render_review_page(review_id, comment_error=None, comment_body="", parent_comment_id=None,
+                       vote_error=None, vote_error_comment_id=None):
     # Import when handling a request to avoid a circular import at startup.
     from .app import get_db
 
@@ -309,13 +780,15 @@ def render_review_page(review_id, comment_error=None, comment_body="", parent_co
         cur.execute(
             """
             SELECT r.review_id, r.rating, r.difficulty,
-                   content.body, content.created_at, u.username,
+                   content.body, content.created_at, content.user_id, u.username,
                    p.prof_id, p.first_name, p.last_name,
                    c.subject, c.course_number, c.title AS course_title,
                    t.season, t.term_year,
                    (SELECT COALESCE(SUM(v.value), 0)
                     FROM vote AS v
-                    WHERE v.content_id = r.review_id) AS score
+                    WHERE v.content_id = r.review_id) AS score,
+                   COALESCE((SELECT v.value FROM vote AS v
+                             WHERE v.content_id = r.review_id AND v.user_id = ?), 0) AS user_vote
             FROM review AS r
             JOIN content ON content.content_id = r.review_id
             JOIN users AS u ON u.user_id = content.user_id
@@ -325,7 +798,7 @@ def render_review_page(review_id, comment_error=None, comment_body="", parent_co
             JOIN term AS t ON t.term_id = teaching.term_id
             WHERE r.review_id = ? AND content.status = 'visible'
             """,
-            (review_id,),
+            (session.get("user_id"), review_id),
         )
         review = cur.fetchone()
 
@@ -345,14 +818,18 @@ def render_review_page(review_id, comment_error=None, comment_body="", parent_co
         tags = [row["label"] for row in cur.fetchall()]
         cur.execute(
             """
-            SELECT c.comment_id, c.parent_comment_id, content.body, content.created_at, u.username
+            SELECT c.comment_id, c.parent_comment_id, content.body, content.created_at, u.username,
+                   (SELECT COALESCE(SUM(v.value), 0)
+                    FROM vote AS v WHERE v.content_id = c.comment_id) AS score,
+                   COALESCE((SELECT v.value FROM vote AS v
+                             WHERE v.content_id = c.comment_id AND v.user_id = ?), 0) AS user_vote
             FROM comment AS c
             JOIN content ON content.content_id = c.comment_id
             JOIN users AS u ON u.user_id = content.user_id
             WHERE c.review_id = ? AND content.status = 'visible'
             ORDER BY content.created_at, c.comment_id
             """,
-            (review_id,),
+            (session.get("user_id"), review_id),
         )
         comments = cur.fetchall()
     finally:
@@ -368,6 +845,10 @@ def render_review_page(review_id, comment_error=None, comment_body="", parent_co
     if logged_in() and not comment_csrf_token:
         comment_csrf_token = secrets.token_urlsafe(32)
         session["comment_csrf_token"] = comment_csrf_token
+    vote_csrf_token = session.get("vote_csrf_token", "")
+    if logged_in() and not vote_csrf_token:
+        vote_csrf_token = secrets.token_urlsafe(32)
+        session["vote_csrf_token"] = vote_csrf_token
     return render_template(
         "review.html",
         review=review,
@@ -379,4 +860,7 @@ def render_review_page(review_id, comment_error=None, comment_body="", parent_co
         comment_body=comment_body,
         comment_csrf_token=comment_csrf_token,
         reply_parent=reply_parent,
+        vote_error=vote_error,
+        vote_error_comment_id=vote_error_comment_id,
+        vote_csrf_token=vote_csrf_token,
     )

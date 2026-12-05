@@ -117,9 +117,8 @@ To stop the tunnel: `pkill -f "ssh -f -N artemis-tunnel"`.
 
 ## Review tests
 
-`/review/<id>` is public. Adding comments or replying requires login, and
-signing in returns visitors to the review or selected comment. Voting and
-reporting are handled by their separate issues.
+`/review/<id>` is public. Adding comments, replying, voting and reporting
+content require login. Signing in returns visitors to their requested page.
 `get_db()` stays in `flask_app/app.py`; the auth and review routes import it
 inside their handlers to avoid circular imports during startup.
 
@@ -128,11 +127,51 @@ and selected `review_tag` rows in one transaction, then redirects to the saved
 review. A failed insert rolls back the entire submission. Form errors keep
 the entered values, and the author always comes from the logged-in session.
 
+`/review/<id>/edit` and `/review/<id>/delete` require the logged-in user to own
+the review. The review page shows its author links to both forms. Editing
+prefills the existing fields and tags, uses the same validation as a new review
+and saves everything in one transaction. It preserves the author, creation
+date, votes, reports and moderation status. Hidden or removed reviews stay off
+public pages after editing.
+
+Deletion first shows a confirmation page. A POST with a valid form token
+permanently deletes the review and every comment/reply's content row in one
+transaction, including their dependent votes and reports. Comment IDs are
+collected before deletion so nested reply cascades cannot leave orphaned
+content. Failed edits or deletions roll back and allow retry.
+
 Comments and replies share `/review/<id>/comment`. Both save their `content`
 and `comment` rows in one transaction. Replies set `parent_comment_id`, which
 must identify a visible comment on the same visible review. Replies appear
 under their parent; visible replies remain readable if a parent is moderated.
 Validation or database errors keep the text and selected parent for retry.
+
+Voting uses `/review/<id>/vote` for reviews and
+`/review/<id>/comment/<comment_id>/vote` for comments and nested replies.
+Users can upvote or downvote, change direction, or click the selected vote
+again to remove it. Each user has at most one vote per piece of content.
+The page shows updated totals and the logged-in user's selected votes.
+Comment votes require a visible comment belonging to the visible review.
+
+Reporting uses `/review/<id>/report` for reviews and
+`/review/<id>/comment/<comment_id>/report` for comments and nested replies.
+The shared form shows the reported content, requires a reason and accepts an
+optional summary of up to 500 characters. Reports use the logged-in user's ID,
+remain unresolved for moderation, and show a confirmation after saving.
+Comment targets must be visible and belong to the visible review. Errors
+preserve the selected reason, summary and reported target for retry.
+
+`/admin/reports` requires an admin login and lists unresolved reports, oldest
+first, beside the reported review, comment or reply. Each entry includes the
+reporter, reason, optional summary, date, content author and current status.
+Hidden and removed content remains available in this queue while its reports
+are unresolved. Admins have a Moderation queue link in the navigation.
+Admins can hide or remove content and resolve all its open reports in one
+transaction, or resolve a single report while keeping the content as it is.
+Actions require a form token and POST; a failed save rolls back both changes.
+Hidden/removed content disappears from public Flask pages and the PHP professor
+page, which already filters for visible content. Removed content remains in
+the database for moderation history.
 
 The integration tests require a real, isolated MariaDB server. They create a
 unique `ryp_review_test_...` database, load `sql/tables.sql`, add test fixtures
@@ -156,6 +195,19 @@ checks cover saved rows and tags, optional fields, invalid inputs, preserved
 form values, form tokens, and rollback after a forced failure on the second
 tag insert. Comment and reply checks cover parent validation, nested display,
 login return paths, preserved form values, and forced transaction rollback.
+Voting checks cover reviews, comments and nested replies, toggling, per-user
+totals, login protection, invalid inputs and tokens, unavailable or mismatched
+targets, and rollback after a failed update.
+Report checks cover reviews, comments and replies, login, reporter identity,
+reasons, summary limits, confirmation, invalid form tokens and mismatched or
+unavailable targets, and retry after a failed save.
+Moderation queue checks cover admin access, the login return path, report and
+content details, escaped text, unresolved filtering and the empty queue.
+Action checks cover hiding/removing content, resolving reports, admin and form
+token protection, stale reports and rollback after a failed resolution.
+Owner action checks cover login, ownership (including admins), prefilled forms,
+validation, form tokens, preserved moderation status, nested deletion without
+orphaned content, and rollback after failed tag inserts or review deletion.
 
 The same command also runs `tests/test_submissions.py`, which covers requesting
 a professor or course (`/submit`) and approving or rejecting requests

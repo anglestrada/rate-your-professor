@@ -10,7 +10,7 @@ MariaDB database (`csubryp`) on Artemis.
 
 | Folder | What goes there |
 |---|---|
-| `sql/` | `tables.sql` (schema), `data.sql` (mock data), `views.sql` (ranking views), `csubryp.sql` (loads all three into `csubryp`) |
+| `sql/` | `tables.sql` (schema), `data.sql` (mock data), `views.sql` (professor score and similarity views), `csubryp.sql` (loads all three into `csubryp`) |
 | `php/` | PHP pages. `includes/` for shared pieces like the connection and nav, `css/` for styles |
 | `flask_app/` | Flask app. `templates/` for HTML, `static/` for CSS, JS and images |
 | `docs/` | ER diagram and other write-ups |
@@ -115,18 +115,30 @@ again in each new terminal.
 
 To stop the tunnel: `pkill -f "ssh -f -N artemis-tunnel"`.
 
-## Review page tests
+## Review tests
 
-`/review/<id>` is public. Logged-out visitors can follow Vote, Reply or Report
-to the login page and return to the review after signing in. Saving those
-actions is handled by the separate voting, comments and reporting issues.
+`/review/<id>` is public. Adding comments or replying requires login, and
+signing in returns visitors to the review or selected comment. Voting and
+reporting are handled by their separate issues.
 `get_db()` stays in `flask_app/app.py`; the auth and review routes import it
 inside their handlers to avoid circular imports during startup.
+
+`/review/new` requires login. It validates the form, saves `content`, `review`
+and selected `review_tag` rows in one transaction, then redirects to the saved
+review. A failed insert rolls back the entire submission. Form errors keep
+the entered values, and the author always comes from the logged-in session.
+
+Comments and replies share `/review/<id>/comment`. Both save their `content`
+and `comment` rows in one transaction. Replies set `parent_comment_id`, which
+must identify a visible comment on the same visible review. Replies appear
+under their parent; visible replies remain readable if a parent is moderated.
+Validation or database errors keep the text and selected parent for retry.
 
 The integration tests require a real, isolated MariaDB server. They create a
 unique `ryp_review_test_...` database, load `sql/tables.sql`, add test fixtures
 and drop that database afterward. The test account needs permission to create
-and drop databases. The tests do not use `DB_NAME` or the shared `csubryp` data.
+and drop databases and create triggers within its test database. The tests do
+not use `DB_NAME` or the shared `csubryp` data.
 
 With your virtual environment active, point them at your local test server:
 
@@ -139,7 +151,11 @@ python -m unittest discover -s tests -v
 Set `REVIEW_TEST_DB_PASSWORD` in your environment if your test server requires
 a password. Without `REVIEW_TEST_DB_HOST`, these tests are skipped. They check
 public review details, hidden/removed/missing reviews, visible comments, vote
-totals, empty results, optional PHP links and the login round trip.
+totals, empty results, optional PHP links and the login round trip. Submission
+checks cover saved rows and tags, optional fields, invalid inputs, preserved
+form values, form tokens, and rollback after a forced failure on the second
+tag insert. Comment and reply checks cover parent validation, nested display,
+login return paths, preserved form values, and forced transaction rollback.
 
 The same command also runs `tests/test_submissions.py`, which covers requesting
 a professor or course (`/submit`) and approving or rejecting requests

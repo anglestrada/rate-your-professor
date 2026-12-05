@@ -33,14 +33,39 @@
   <h2>Comments</h2>
   {% if comments %}
     <ul>
-      {% for comment in comments %}
-        <li>
+      {% for comment in comments recursive %}
+        <li id="comment-{{ comment.comment_id }}">
           <p><strong>{{ comment.username }}</strong> &middot; {{ comment.created_at.strftime("%b %d, %Y") }}</p>
           <p>{{ comment.body }}</p>
+          <p><a href="{{ url_for('reviews.new_comment', review_id=review.review_id, parent_comment_id=comment.comment_id) }}">Reply</a></p>
+          {% if comment.replies %}
+            <ul>{{ loop(comment.replies) }}</ul>
+          {% endif %}
         </li>
       {% endfor %}
     </ul>
   {% else %}
     <p>No comments yet.</p>
   {% endif %}
+
+  <section id="add-comment">
+    <h3>{% if reply_parent %}Reply to {{ reply_parent.username }}{% else %}Add a comment{% endif %}</h3>
+    {% if reply_parent %}
+      <p><a href="{{ url_for('reviews.review_page', review_id=review.review_id, _anchor='add-comment') }}">Cancel reply</a></p>
+    {% endif %}
+    {% if logged_in %}
+      {% if comment_error %}<p role="alert">{{ comment_error }}</p>{% endif %}
+      <form method="post" action="{{ url_for('reviews.new_comment', review_id=review.review_id, parent_comment_id=reply_parent.comment_id if reply_parent else none) }}">
+        <input type="hidden" name="csrf_token" value="{{ comment_csrf_token }}">
+        {% if reply_parent %}<input type="hidden" name="parent_comment_id" value="{{ reply_parent.comment_id }}">{% endif %}
+        <p>
+          <label for="comment_body">Comment</label><br>
+          <textarea id="comment_body" name="body" rows="3" maxlength="65535" required>{{ comment_body }}</textarea>
+        </p>
+        <button type="submit">{% if reply_parent %}Post reply{% else %}Post comment{% endif %}</button>
+      </form>
+    {% else %}
+      <p><a href="{{ url_for('auth.login', next=url_for('reviews.new_comment', review_id=review.review_id, parent_comment_id=reply_parent.comment_id if reply_parent else none)) }}">{% if reply_parent %}Log in to reply{% else %}Log in to add a comment{% endif %}</a></p>
+    {% endif %}
+  </section>
 {% endblock %}

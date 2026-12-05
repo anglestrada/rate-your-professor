@@ -329,6 +329,10 @@ class ReviewPageTests(unittest.TestCase):
         self.addCleanup(delete_report)
         return report_id
 
+    def count_db_calls(self):
+        from flask_app.app import get_db
+        return patch("flask_app.app.get_db", wraps=get_db)
+
     def test_admin_reports_requires_login_and_returns_after_admin_login(self):
         with patch("flask_app.app.get_db") as get_db:
             response = self.client.get("/admin/reports")
@@ -351,10 +355,10 @@ class ReviewPageTests(unittest.TestCase):
                     session["user_id"] = 2
                     if user_type:
                         session["user_type"] = user_type
-                with patch("flask_app.app.get_db") as get_db:
+                with self.count_db_calls() as get_db:
                     response = self.client.get("/admin/reports")
                 self.assertEqual(response.status_code, 403)
-                get_db.assert_not_called()
+                self.assertEqual(get_db.call_count, 1)  # only the account status check
                 self.assertNotIn("Moderation queue", self.client.get("/review/1").get_data(as_text=True))
         self.client.get("/logout")
         self.assertNotIn("Moderation queue", self.client.get("/review/1").get_data(as_text=True))
@@ -448,9 +452,9 @@ class ReviewPageTests(unittest.TestCase):
         with self.client.session_transaction() as session:
             session["user_id"] = 2
             session["user_type"] = "user"
-        with patch("flask_app.app.get_db") as get_db:
+        with self.count_db_calls() as get_db:
             self.assertEqual(self.client.post(target).status_code, 403)
-        get_db.assert_not_called()
+        self.assertEqual(get_db.call_count, 1)  # only the account status check
         self.assertEqual(self.client.get(target).status_code, 405)
 
     def test_moderation_hides_review_and_resolves_only_its_open_reports(self):

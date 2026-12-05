@@ -10,6 +10,9 @@
     <a href="{{ url_for('reviews.new_review') }}">Write a review</a>
     {% if session.user_id %}
       <span>Logged in as {{ session.username }}</span>
+      {% if session.user_type == 'admin' %}
+        <a href="{{ url_for('reviews.admin_reports') }}">Moderation queue</a>
+      {% endif %}
       <a href="{{ url_for('auth.logout') }}">Log out</a>
     {% else %}
       <a href="{{ url_for('auth.login') }}">Log in</a>

@@ -1,0 +1,197 @@
+/* Same look as the PHP pages (php/index.php, php/professorpage.php) */
+
+body {
+    font-family: Arial, sans-serif;
+    margin: 0;
+    color: #222;
+}
+
+.container {
+    max-width: 1000px;
+    margin: auto;
+    padding: 30px;
+}
+
+a {
+    color: #0056b3;
+    text-decoration: none;
+}
+
+a:hover {
+    text-decoration: underline;
+}
+
+nav {
+    border-bottom: 1px solid #ddd;
+}
+
+nav .container {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+    font-size: 15px;
+    padding-top: 15px;
+    padding-bottom: 15px;
+}
+
+nav .brand {
+    font-size: 17px;
+    font-weight: bold;
+    color: #222;
+    margin-right: auto;
+}
+
+nav span {
+    color: #666;
+}
+
+.flash {
+    padding: 15px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    background: #f7f7f7;
+}
+
+.error {
+    padding: 15px;
+    border: 1px solid #e0b4b4;
+    border-radius: 6px;
+    background: #fff6f6;
+    color: #a33;
+}
+
+input,
+select,
+textarea {
+    padding: 12px;
+    font-size: 16px;
+    font-family: inherit;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    box-sizing: border-box;
+}
+
+input[type="radio"],
+input[type="checkbox"] {
+    padding: 0;
+}
+
+main form p input,
+main form p select,
+main form p textarea {
+    width: 100%;
+    max-width: 450px;
+    margin-top: 5px;
+}
+
+button {
+    padding: 12px 25px;
+    font-size: 16px;
+    border: none;
+    border-radius: 6px;
+    background: #333;
+    color: white;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #555;
+}
+
+fieldset {
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    padding: 15px 20px;
+}
+
+fieldset label {
+    margin-right: 20px;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+th,
+td {
+    padding: 12px 8px;
+    border-bottom: 1px solid #ddd;
+    text-align: left;
+    vertical-align: top;
+}
+
+main > form[method="get"] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 20px;
+}
+
+td form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0;
+}
+
+td a + form {
+    margin-top: 8px;
+}
+
+td:has(form) {
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+
+td form input,
+td form select {
+    padding: 8px;
+    font-size: 14px;
+}
+
+td form button {
+    padding: 8px 15px;
+    font-size: 14px;
+}
+
+main ul {
+    list-style: none;
+    padding: 0;
+}
+
+main ul li {
+    padding: 20px;
+    margin-bottom: 15px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+}
+
+main ul li p {
+    margin: 5px 0;
+}
+
+blockquote {
+    margin: 20px 0;
+    padding: 20px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+}
+
+#pw-rules li {
+    padding: 0;
+    margin: 0;
+    border: none;
+}
+
+@media (max-width: 700px) {
+    .container {
+        padding: 20px 16px;
+    }
+
+    table {
+        display: block;
+        overflow-x: auto;
+    }
+}

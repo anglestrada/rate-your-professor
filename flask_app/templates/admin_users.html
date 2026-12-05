@@ -38,6 +38,7 @@
                 {{ u.user_status }}
               {% else %}
                 <form method="post" action="{{ url_for('users.set_status', user_id=u.user_id) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                   <input type="hidden" name="q" value="{{ q }}">
                   <input type="hidden" name="filter" value="{{ status }}">
                   <select name="user_status">

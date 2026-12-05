@@ -33,11 +33,13 @@
     {% endif %}
   </section>
 
-  {% if not logged_in %}
+  {% if logged_in %}
+    <p><a href="{{ url_for('reviews.report_review', review_id=review.review_id) }}">Report this review</a></p>
+  {% else %}
     <p>
       <a href="{{ url_for('auth.login', next=url_for('reviews.review_page', review_id=review.review_id)) }}">Vote</a>
       &middot; <a href="{{ url_for('auth.login', next=url_for('reviews.review_page', review_id=review.review_id)) }}">Reply</a>
-      &middot; <a href="{{ url_for('auth.login', next=url_for('reviews.review_page', review_id=review.review_id)) }}">Report</a>
+      &middot; <a href="{{ url_for('auth.login', next=url_for('reviews.report_review', review_id=review.review_id)) }}">Report</a>
     </p>
   {% endif %}
 
@@ -59,7 +61,10 @@
           {% else %}
             <p><a href="{{ url_for('auth.login', next=url_for('reviews.vote_comment', review_id=review.review_id, comment_id=comment.comment_id)) }}">Log in to vote</a></p>
           {% endif %}
-          <p><a href="{{ url_for('reviews.new_comment', review_id=review.review_id, parent_comment_id=comment.comment_id) }}">Reply</a></p>
+          <p>
+            <a href="{{ url_for('reviews.new_comment', review_id=review.review_id, parent_comment_id=comment.comment_id) }}">Reply</a>
+            &middot; <a href="{{ url_for('reviews.report_comment', review_id=review.review_id, comment_id=comment.comment_id) }}">Report</a>
+          </p>
           {% if comment.replies %}
             <ul>{{ loop(comment.replies) }}</ul>
           {% endif %}

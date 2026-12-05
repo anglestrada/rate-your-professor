@@ -14,6 +14,15 @@ GRADE_OPTIONS = (
     "D+", "D", "D-", "F", "CR", "NC", "W", "IP",
 )
 
+REPORT_REASONS = {
+    "spam": "Spam",
+    "harassment": "Harassment",
+    "personal attack": "Personal attack",
+    "off-topic": "Off-topic",
+    "false information": "False information",
+    "other": "Other",
+}
+
 
 def logged_in():
     return "user_id" in session
@@ -172,6 +181,115 @@ def new_review():
 def review_page(review_id):
     parent_id = parse_parent_comment_id(request.args.get("reply_to"))
     return render_review_page(review_id, parent_comment_id=parent_id)
+
+
+@bp.route("/review/<int:review_id>/report", methods=["GET", "POST"])
+@login_required
+def report_review(review_id):
+    return handle_report(review_id)
+
+
+@bp.route("/review/<int:review_id>/comment/<int:comment_id>/report", methods=["GET", "POST"])
+@login_required
+def report_comment(review_id, comment_id):
+    return handle_report(review_id, comment_id)
+
+
+def handle_report(review_id, comment_id=None):
+    from .app import get_db
+
+    if not 1 <= review_id <= 4294967295 or (comment_id is not None and not 1 <= comment_id <= 4294967295):
+        abort(404)
+    report_action = url_for("reviews.report_review", review_id=review_id)
+    return_url = url_for("reviews.review_page", review_id=review_id)
+    if comment_id is not None:
+        report_action = url_for("reviews.report_comment", review_id=review_id, comment_id=comment_id)
+        return_url = url_for("reviews.review_page", review_id=review_id, _anchor=f"comment-{comment_id}")
+    csrf_token = session.get("report_csrf_token")
+    if csrf_token is None:
+        csrf_token = secrets.token_urlsafe(32)
+        session["report_csrf_token"] = csrf_token
+    errors = []
+    status = 200
+    db = get_db()
+    db.autocommit = False
+    cur = db.cursor(dictionary=True)
+    try:
+        query = """
+            SELECT r.review_id, content.body, p.first_name, p.last_name
+            FROM review AS r
+            JOIN content ON content.content_id = r.review_id
+            JOIN teaching ON teaching.teaching_id = r.teaching_id
+            JOIN professor AS p ON p.prof_id = teaching.prof_id
+            WHERE r.review_id = ? AND content.status = 'visible'
+        """
+        if request.method == "POST":
+            query += " FOR UPDATE"
+        cur.execute(query, (review_id,))
+        reported_review = cur.fetchone()
+        if reported_review is None:
+            abort(404)
+
+        reported_comment = None
+        if comment_id is not None:
+            query = """
+                SELECT c.comment_id, content.body, u.username
+                FROM comment AS c
+                JOIN content ON content.content_id = c.comment_id
+                JOIN users AS u ON u.user_id = content.user_id
+                WHERE c.comment_id = ? AND c.review_id = ? AND content.status = 'visible'
+            """
+            if request.method == "POST":
+                query += " FOR UPDATE"
+            cur.execute(query, (comment_id, review_id))
+            reported_comment = cur.fetchone()
+            if reported_comment is None:
+                abort(404, description="Comment not found.")
+
+        if request.method == "POST":
+            submitted_token = request.form.get("report_csrf_token", "")
+            reason = request.form.get("reason", "").strip()
+            summary = request.form.get("summary", "").strip() or None
+            if not secrets.compare_digest(submitted_token.encode("utf-8"), csrf_token.encode("utf-8")):
+                errors = ["Your form expired. Please reload this page and try again."]
+            else:
+                if reason not in REPORT_REASONS:
+                    errors.append("Please choose a reason for your report.")
+                if summary is not None and len(summary) > 500:
+                    errors.append("Please keep the summary to 500 characters or fewer.")
+            if errors:
+                status = 400
+            else:
+                try:
+                    cur.execute(
+                        "INSERT INTO report (reporter_id, content_id, reason, summary) VALUES (?, ?, ?, ?)",
+                        (session["user_id"], comment_id if comment_id is not None else review_id, reason, summary),
+                    )
+                    db.commit()
+                except mariadb.Error:
+                    db.rollback()
+                    current_app.logger.exception("Failed to save a report")
+                    errors = ["We couldn't submit your report. Please try again."]
+                    status = 500
+                else:
+                    session.pop("report_csrf_token", None)
+                    flash("Your report was submitted. Thank you.")
+                    return redirect(return_url, code=303)
+    finally:
+        cur.close()
+        db.close()
+
+    return render_template(
+        "report_review.html",
+        reported_review=reported_review,
+        reported_comment=reported_comment,
+        report_action=report_action,
+        return_url=return_url,
+        reasons=REPORT_REASONS,
+        form=request.form,
+        errors=errors,
+        csrf_token=csrf_token,
+    ), status
 
 
 def save_vote(db, cur, content_id, user_id, value):

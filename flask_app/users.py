@@ -1,3 +1,5 @@
+import secrets
+
 from flask import (Blueprint, abort, flash, redirect, render_template, request,
                    session, url_for)
 
@@ -59,14 +61,22 @@ def admin_users():
     finally:
         cur.close()
         conn.close()
+    csrf_token = session.setdefault("user_status_csrf_token", secrets.token_urlsafe(32))
     return render_template("admin_users.html", users=users, statuses=STATUSES,
-                           q=q, status=status)
+                           q=q, status=status, csrf_token=csrf_token)
 
 
 @bp.route("/admin/users/<int:user_id>/status", methods=["POST"])
 @admin_required
 def set_status(user_id):
     from .app import get_db
+
+    expected_token = session.get("user_status_csrf_token", "")
+    submitted_token = request.form.get("csrf_token", "")
+    if not expected_token or not secrets.compare_digest(
+        submitted_token.encode("utf-8"), expected_token.encode("utf-8"),
+    ):
+        abort(400, description="Your form expired. Please reload this page and try again.")
 
     new_status = request.form.get("user_status", "")
     back = redirect(url_for("users.admin_users",

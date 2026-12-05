@@ -27,11 +27,32 @@ class Links(HTMLParser):
 
     def handle_data(self, data):
         if self.href and data.strip():
-            self.links[data.strip()] = self.href
+            self.links.setdefault(data.strip(), self.href)
 
     def handle_endtag(self, tag):
         if tag == "a":
             self.href = None
+
+
+class CommentNesting(HTMLParser):
+    def __init__(self, html):
+        super().__init__()
+        self.parents = {}
+        self.stack = []
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "li":
+            comment_id = dict(attrs).get("id", "")
+            if comment_id.startswith("comment-"):
+                self.parents[comment_id] = next(
+                    (parent for parent in reversed(self.stack) if parent.startswith("comment-")), None,
+                )
+            self.stack.append(comment_id)
+
+    def handle_endtag(self, tag):
+        if tag == "li" and self.stack:
+            self.stack.pop()
 
 
 @unittest.skipUnless(
@@ -153,6 +174,26 @@ class ReviewPageTests(unittest.TestCase):
         cur.close()
         return counts
 
+    def new_comment_data(self, **changes):
+        with self.client.session_transaction() as session:
+            session["user_id"] = 2
+            session["username"] = "student2"
+        response = self.client.get("/review/1")
+        self.assertEqual(response.status_code, 200)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', response.get_data(as_text=True))
+        self.assertIsNotNone(token)
+        data = {"csrf_token": token.group(1), "body": "  A helpful comment.  "}
+        data.update(changes)
+        return data
+
+    def comment_row_counts(self):
+        self.server.rollback()
+        cur = self.server.cursor()
+        cur.execute("SELECT (SELECT COUNT(*) FROM content), (SELECT COUNT(*) FROM comment)")
+        counts = cur.fetchone()
+        cur.close()
+        return counts
+
     def test_public_review_details_and_score(self):
         response = self.client.get("/review/1")
         self.assertEqual(response.status_code, 200)
@@ -175,6 +216,257 @@ class ReviewPageTests(unittest.TestCase):
             self.assertIn(text, html)
         for text in ("Hidden comment", "Removed comment"):
             self.assertNotIn(text, html)
+
+    def test_comment_form_requires_login_and_returns_to_review_after_login(self):
+        html = self.client.get("/review/1").get_data(as_text=True)
+        links = Links(html).links
+        self.assertIn("Log in to add a comment", links)
+        self.assertNotIn('name="body"', html)
+        response = self.client.post("/review/1/comment", data={"body": "Not logged in."})
+        self.assertEqual(response.status_code, 302)
+        target = urlsplit(response.location)
+        self.assertEqual(target.path, "/login")
+        self.assertEqual(parse_qs(target.query)["next"], ["/review/1/comment"])
+        response = self.client.post(response.location, data={
+            "username": "student2", "password": "ReviewTest123!", "next": "/review/1/comment",
+        }, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.request.path, "/review/1")
+        self.assertIn('action="/review/1/comment"', response.get_data(as_text=True))
+
+    def test_top_level_comment_saves_both_rows_and_appears_on_review(self):
+        data = self.new_comment_data(user_id="3")
+        before = self.comment_row_counts()
+        response = self.client.post("/review/1/comment", data=data)
+        self.assertEqual(response.status_code, 303)
+        target = urlsplit(response.location)
+        self.assertEqual(target.path, "/review/1")
+        comment_id = int(target.fragment.removeprefix("comment-"))
+        self.assertEqual(self.comment_row_counts(), (before[0] + 1, before[1] + 1))
+        cur = self.server.cursor()
+        cur.execute("""
+            SELECT c.user_id, c.content_type, c.body, c.status,
+                   m.review_id, m.parent_comment_id
+            FROM content AS c JOIN comment AS m ON m.comment_id = c.content_id
+            WHERE m.comment_id = ?
+        """, (comment_id,))
+        self.assertEqual(cur.fetchone(), (2, 'comment', data['body'].strip(), 'visible', 1, None))
+        cur.close()
+        page = self.client.get(response.location)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(f'id="comment-{comment_id}"', page.get_data(as_text=True))
+        self.assertIn(data["body"].strip(), page.get_data(as_text=True))
+        self.assertIn("Your comment was posted.", page.get_data(as_text=True))
+
+    def test_comment_validation_preserves_text_and_does_not_save(self):
+        data = self.new_comment_data()
+        before = self.comment_row_counts()
+        for body, message in (
+            (" \n ", "Please write a comment."),
+            ("x" * 65536, "Your comment is too long."),
+            ("\u00e9" * 32768, "Your comment is too long."),
+        ):
+            with self.subTest(error=message, length=len(body)):
+                response = self.client.post("/review/1/comment", data={**data, "body": body})
+                self.assertEqual(response.status_code, 400)
+                html = response.get_data(as_text=True)
+                self.assertIn(message, html)
+                self.assertIn(str(escape(body)), html)
+                self.assertEqual(self.comment_row_counts(), before)
+
+    def test_comment_rejects_invalid_tokens_and_escapes_preserved_text(self):
+        data = self.new_comment_data(body='<script>alert("comment")</script>')
+        before = self.comment_row_counts()
+        for token in (None, "invalid", "\u00e9"):
+            with self.subTest(token=token):
+                submitted = {**data, "csrf_token": token}
+                if token is None:
+                    submitted.pop("csrf_token")
+                response = self.client.post("/review/1/comment", data=submitted)
+                self.assertEqual(response.status_code, 400)
+                html = response.get_data(as_text=True)
+                self.assertIn("Your form expired.", html)
+                self.assertIn(str(escape(data["body"])), html)
+                self.assertNotIn(data["body"], html)
+                self.assertEqual(self.comment_row_counts(), before)
+
+    def test_comment_cannot_be_added_to_unavailable_review(self):
+        data = self.new_comment_data()
+        before = self.comment_row_counts()
+        for review_id in (2, 3, 999999):
+            with self.subTest(review_id=review_id):
+                response = self.client.post(f"/review/{review_id}/comment", data=data)
+                self.assertEqual(response.status_code, 404)
+                self.assertEqual(self.comment_row_counts(), before)
+
+    def test_failed_comment_insert_rolls_back_content_and_allows_retry(self):
+        data = self.new_comment_data()
+        cur = self.server.cursor()
+        cur.execute("""
+            CREATE TRIGGER reject_comment_insert
+            BEFORE INSERT ON comment FOR EACH ROW
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Forced comment insert failure'
+        """)
+        try:
+            before = self.comment_row_counts()
+            with self.assertLogs(self.app.logger, level="ERROR"):
+                response = self.client.post("/review/1/comment", data=data)
+            self.assertEqual(response.status_code, 500)
+            html = response.get_data(as_text=True)
+            self.assertIn("We couldn&#39;t post your comment. Please try again.", html)
+            self.assertNotIn("Forced comment insert failure", html)
+            self.assertIn(data["body"], html)
+            self.assertEqual(self.comment_row_counts(), before)
+        finally:
+            cur.execute("DROP TRIGGER reject_comment_insert")
+            cur.close()
+        self.assertEqual(self.client.post("/review/1/comment", data=data).status_code, 303)
+
+    def test_replies_are_nested_and_reply_form_can_be_selected_or_cancelled(self):
+        self.new_comment_data()
+        response = self.client.get("/review/1?reply_to=10")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        parents = CommentNesting(html).parents
+        self.assertIsNone(parents["comment-10"])
+        self.assertEqual(parents["comment-13"], "comment-10")
+        self.assertIn('href="/review/1/comment?parent_comment_id=10"', html)
+        self.assertIn("Reply to student1", html)
+        self.assertIn('name="parent_comment_id" value="10"', html)
+        self.assertIn('action="/review/1/comment?parent_comment_id=10"', html)
+        self.assertIn("Post reply", html)
+        cancelled = self.client.get(Links(html).links["Cancel reply"])
+        self.assertEqual(cancelled.status_code, 200)
+        self.assertNotIn('name="parent_comment_id"', cancelled.get_data(as_text=True))
+        self.assertIn("Post comment", cancelled.get_data(as_text=True))
+
+    def test_reply_and_reply_to_reply_save_and_display_under_their_parents(self):
+        parent_id = 10
+        for depth in (1, 2):
+            with self.subTest(depth=depth):
+                body = f'Reply depth {depth}: <script>alert("reply")</script>'
+                data = self.new_comment_data(parent_comment_id=str(parent_id), body=body, user_id="3")
+                before = self.comment_row_counts()
+                response = self.client.post("/review/1/comment", data=data)
+                self.assertEqual(response.status_code, 303)
+                target = urlsplit(response.location)
+                comment_id = int(target.fragment.removeprefix("comment-"))
+                self.assertEqual(self.comment_row_counts(), (before[0] + 1, before[1] + 1))
+                cur = self.server.cursor()
+                cur.execute("""
+                    SELECT c.user_id, c.content_type, c.body, m.review_id, m.parent_comment_id
+                    FROM content AS c JOIN comment AS m ON m.comment_id = c.content_id
+                    WHERE m.comment_id = ?
+                """, (comment_id,))
+                self.assertEqual(cur.fetchone(), (2, 'comment', body, 1, parent_id))
+                cur.close()
+                page = self.client.get(response.location)
+                self.assertEqual(page.status_code, 200)
+                html = page.get_data(as_text=True)
+                self.assertIn("Your reply was posted.", html)
+                self.assertIn(str(escape(body)), html)
+                self.assertNotIn(body, html)
+                self.assertEqual(CommentNesting(html).parents[f"comment-{comment_id}"], f"comment-{parent_id}")
+                parent_id = comment_id
+
+    def test_reply_login_returns_to_the_selected_parent(self):
+        reply_url = "/review/1/comment?parent_comment_id=10"
+        before = self.comment_row_counts()
+        for method in ("GET", "POST"):
+            with self.subTest(method=method):
+                response = self.client.open(reply_url, method=method, data={"parent_comment_id": "10"} if method == "POST" else None)
+                self.assertEqual(response.status_code, 302)
+                login_url = response.location
+                self.assertEqual(urlsplit(login_url).path, "/login")
+                self.assertEqual(parse_qs(urlsplit(login_url).query)["next"], [reply_url])
+        response = self.client.post(login_url, data={
+            "username": "student2", "password": "ReviewTest123!", "next": reply_url,
+        }, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.request.path, "/review/1")
+        self.assertEqual(response.request.args.get("reply_to"), "10")
+        self.assertIn('name="parent_comment_id" value="10"', response.get_data(as_text=True))
+        self.assertEqual(self.comment_row_counts(), before)
+
+    def test_reply_rejects_invalid_unavailable_and_cross_review_parents(self):
+        data = self.new_comment_data()
+        before = self.comment_row_counts()
+        for review_id, parent_id, status in (
+            (1, "invalid", 400), (1, "0", 400), (1, "-1", 400),
+            (1, str(2 ** 40), 400), (1, "999999", 404), (1, "1", 404),
+            (1, "11", 404), (1, "12", 404), (4, "10", 404),
+            (2, "10", 404), (3, "10", 404),
+        ):
+            with self.subTest(review_id=review_id, parent_id=parent_id):
+                response = self.client.post(
+                    f"/review/{review_id}/comment", data={**data, "parent_comment_id": parent_id},
+                )
+                self.assertEqual(response.status_code, status)
+                self.assertEqual(self.client.get(f"/review/{review_id}?reply_to={parent_id}").status_code, status)
+                self.assertEqual(self.comment_row_counts(), before)
+
+    def test_reply_errors_preserve_parent_and_escaped_body(self):
+        data = self.new_comment_data(parent_comment_id="10", body='<script>alert("reply")</script>')
+        before = self.comment_row_counts()
+        for changes, message in (
+            ({"csrf_token": "invalid"}, "Your form expired."),
+            ({"body": " \n "}, "Please write a comment."),
+        ):
+            with self.subTest(error=message):
+                submitted = {**data, **changes}
+                response = self.client.post("/review/1/comment", data=submitted)
+                self.assertEqual(response.status_code, 400)
+                html = response.get_data(as_text=True)
+                self.assertIn(message, html)
+                self.assertIn("Reply to student1", html)
+                self.assertIn('name="parent_comment_id" value="10"', html)
+                self.assertIn(str(escape(submitted["body"])), html)
+                self.assertNotIn('<script>alert("reply")</script>', html)
+                self.assertEqual(self.comment_row_counts(), before)
+
+    def test_failed_reply_rolls_back_content_and_allows_retry(self):
+        data = self.new_comment_data(parent_comment_id="10")
+        cur = self.server.cursor()
+        cur.execute("""
+            CREATE TRIGGER reject_reply_insert
+            BEFORE INSERT ON comment FOR EACH ROW
+            BEGIN
+                IF NEW.parent_comment_id IS NOT NULL THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Forced reply insert failure';
+                END IF;
+            END
+        """)
+        try:
+            before = self.comment_row_counts()
+            with self.assertLogs(self.app.logger, level="ERROR"):
+                response = self.client.post("/review/1/comment", data=data)
+            self.assertEqual(response.status_code, 500)
+            html = response.get_data(as_text=True)
+            self.assertIn('name="parent_comment_id" value="10"', html)
+            self.assertIn(data["body"], html)
+            self.assertNotIn("Forced reply insert failure", html)
+            self.assertEqual(self.comment_row_counts(), before)
+        finally:
+            cur.execute("DROP TRIGGER reject_reply_insert")
+            cur.close()
+        self.assertEqual(self.client.post("/review/1/comment", data=data).status_code, 303)
+
+    def test_visible_reply_stays_readable_when_its_parent_is_hidden(self):
+        cur = self.server.cursor()
+        cur.execute(
+            "INSERT INTO content (user_id, content_type, body) VALUES (1, 'comment', ?)",
+            ("Visible child of a moderated comment",),
+        )
+        comment_id = cur.lastrowid
+        cur.execute("INSERT INTO comment VALUES (?, 1, 11)", (comment_id,))
+        self.server.commit()
+        cur.close()
+        response = self.client.get("/review/1")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("Visible child of a moderated comment", html)
+        self.assertNotIn("Hidden comment", html)
+        self.assertIsNone(CommentNesting(html).parents[f"comment-{comment_id}"])
 
     def test_review_without_tags_votes_or_comments(self):
         response = self.client.get("/review/4")

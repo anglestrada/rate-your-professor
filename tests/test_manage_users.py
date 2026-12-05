@@ -100,7 +100,38 @@ class ManageUsersTests(unittest.TestCase):
             return "user_id" in s
 
     def set_status(self, user_id, status):
-        return self.client.post(f"/admin/users/{user_id}/status", data={"user_status": status})
+        self.client.get("/admin/users")
+        with self.client.session_transaction() as session:
+            token = session.get("user_status_csrf_token", "")
+        return self.client.post(f"/admin/users/{user_id}/status", data={
+            "user_status": status, "csrf_token": token,
+        })
+
+    def test_status_changes_require_valid_form_tokens(self):
+        user_id, _ = self.add_user()
+        self.login(self.client, "admin")
+        target = f"/admin/users/{user_id}/status"
+        # A direct POST before loading the form also needs to be refused.
+        self.assertEqual(self.client.post(target, data={"user_status": "banned"}).status_code, 400)
+        html = self.client.get("/admin/users").get_data(as_text=True)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', html)
+        self.assertIsNotNone(token)
+        for value in (None, "", "invalid", "\u00e9"):
+            with self.subTest(token=value):
+                data = {"user_status": "banned"}
+                if value is not None:
+                    data["csrf_token"] = value
+                response = self.client.post(target, data=data)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(self.status_of(user_id), "active")
+        response = self.client.post(target, data={
+            "user_status": "banned", "csrf_token": token.group(1),
+            "q": "student", "filter": "active",
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.status_of(user_id), "banned")
+        self.assertIn("q=student", response.location)
+        self.assertIn("status=active", response.location)
 
 
     def test_only_admins_reach_the_page(self):

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block title %}Report {% if reported_comment %}comment{% else %}review{% endif %}{% endblock %}
+
+{% block content %}
+  <h1>Report {% if reported_comment %}comment{% else %}review{% endif %}</h1>
+  <p>Review of {{ reported_review.first_name }} {{ reported_review.last_name }}</p>
+  {% if reported_comment %}<p>Comment by {{ reported_comment.username }}</p>{% endif %}
+  <blockquote>{{ reported_comment.body if reported_comment else reported_review.body }}</blockquote>
+
+  {% if errors %}
+    <ul role="alert">
+      {% for error in errors %}<li>{{ error }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+
+  <form method="post" action="{{ report_action }}">
+    <input type="hidden" name="report_csrf_token" value="{{ csrf_token }}">
+    <p>
+      <label for="reason">Reason</label><br>
+      <select id="reason" name="reason" required>
+        <option value="">Choose a reason</option>
+        {% for value, label in reasons.items() %}
+          <option value="{{ value }}"{% if form.get('reason') == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </p>
+    <p>
+      <label for="summary">Summary (optional, up to 500 characters)</label><br>
+      <textarea id="summary" name="summary" rows="4" maxlength="500">{{ form.get('summary', '') }}</textarea>
+    </p>
+    <button type="submit">Submit report</button>
+  </form>
+
+  <p><a href="{{ return_url }}">Back to review</a></p>
+{% endblock %}

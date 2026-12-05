@@ -19,14 +19,33 @@
 
   <blockquote>{{ review.body }}</blockquote>
   <p>By {{ review.username }} on {{ review.created_at.strftime("%b %d, %Y") }}</p>
+  {% if session.get('user_id') == review.user_id %}
+    <p>
+      <a href="{{ url_for('reviews.edit_review', review_id=review.review_id) }}">Edit your review</a>
+      &middot; <a href="{{ url_for('reviews.delete_review', review_id=review.review_id) }}">Delete your review</a>
+    </p>
+  {% endif %}
 
-  <p>Score: {{ review.score }}</p>
+  <section id="review-votes">
+    <p>Score: {{ review.score }}</p>
+    {% if logged_in %}
+      {% if vote_error and vote_error_comment_id is none %}<p role="alert">{{ vote_error }}</p>{% endif %}
+      <form method="post" action="{{ url_for('reviews.vote_review', review_id=review.review_id) }}">
+        <input type="hidden" name="vote_csrf_token" value="{{ vote_csrf_token }}">
+        <button type="submit" name="value" value="1" aria-pressed="{{ 'true' if review.user_vote == 1 else 'false' }}">Upvote{% if review.user_vote == 1 %} (selected){% endif %}</button>
+        <button type="submit" name="value" value="-1" aria-pressed="{{ 'true' if review.user_vote == -1 else 'false' }}">Downvote{% if review.user_vote == -1 %} (selected){% endif %}</button>
+      </form>
+      <p>Click your selected vote again to remove it.</p>
+    {% endif %}
+  </section>
 
-  {% if not logged_in %}
+  {% if logged_in %}
+    <p><a href="{{ url_for('reviews.report_review', review_id=review.review_id) }}">Report this review</a></p>
+  {% else %}
     <p>
       <a href="{{ url_for('auth.login', next=url_for('reviews.review_page', review_id=review.review_id)) }}">Vote</a>
       &middot; <a href="{{ url_for('auth.login', next=url_for('reviews.review_page', review_id=review.review_id)) }}">Reply</a>
-      &middot; <a href="{{ url_for('auth.login', next=url_for('reviews.review_page', review_id=review.review_id)) }}">Report</a>
+      &middot; <a href="{{ url_for('auth.login', next=url_for('reviews.report_review', review_id=review.review_id)) }}">Report</a>
     </p>
   {% endif %}
 
@@ -37,7 +56,21 @@
         <li id="comment-{{ comment.comment_id }}">
           <p><strong>{{ comment.username }}</strong> &middot; {{ comment.created_at.strftime("%b %d, %Y") }}</p>
           <p>{{ comment.body }}</p>
-          <p><a href="{{ url_for('reviews.new_comment', review_id=review.review_id, parent_comment_id=comment.comment_id) }}">Reply</a></p>
+          <p>Score: {{ comment.score }}</p>
+          {% if logged_in %}
+            {% if vote_error and vote_error_comment_id == comment.comment_id %}<p role="alert">{{ vote_error }}</p>{% endif %}
+            <form method="post" action="{{ url_for('reviews.vote_comment', review_id=review.review_id, comment_id=comment.comment_id, _anchor='comment-' ~ comment.comment_id) }}">
+              <input type="hidden" name="vote_csrf_token" value="{{ vote_csrf_token }}">
+              <button type="submit" name="value" value="1" aria-pressed="{{ 'true' if comment.user_vote == 1 else 'false' }}">Upvote{% if comment.user_vote == 1 %} (selected){% endif %}</button>
+              <button type="submit" name="value" value="-1" aria-pressed="{{ 'true' if comment.user_vote == -1 else 'false' }}">Downvote{% if comment.user_vote == -1 %} (selected){% endif %}</button>
+            </form>
+          {% else %}
+            <p><a href="{{ url_for('auth.login', next=url_for('reviews.vote_comment', review_id=review.review_id, comment_id=comment.comment_id)) }}">Log in to vote</a></p>
+          {% endif %}
+          <p>
+            <a href="{{ url_for('reviews.new_comment', review_id=review.review_id, parent_comment_id=comment.comment_id) }}">Reply</a>
+            &middot; <a href="{{ url_for('reviews.report_comment', review_id=review.review_id, comment_id=comment.comment_id) }}">Report</a>
+          </p>
           {% if comment.replies %}
             <ul>{{ loop(comment.replies) }}</ul>
           {% endif %}

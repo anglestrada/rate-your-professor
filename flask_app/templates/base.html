@@ -19,6 +19,7 @@
         {% if session.user_type == 'admin' %}
           <a href="{{ url_for('submissions.admin_list') }}">Requests</a>
           <a href="{{ url_for('users.admin_users') }}">Users</a>
+          <a href="{{ url_for('reviews.admin_reports') }}">Moderation queue</a>
         {% endif %}
         <a href="{{ url_for('account.account') }}">My account</a>
         <span>Logged in as {{ session.username }}</span>

@@ -159,7 +159,8 @@ login return paths, preserved form values, and forced transaction rollback.
 
 The same command also runs `tests/test_submissions.py`, which covers requesting
 a professor or course (`/submit`) and approving or rejecting requests
-(`/admin/submissions`, admins only).
+(`/admin/submissions`, admins only), and `tests/test_manage_users.py`, which
+covers suspending, banning and reactivating users (`/admin/users`).
 
 ## Working with the database
 

@@ -19,6 +19,12 @@
 
   <blockquote>{{ review.body }}</blockquote>
   <p>By {{ review.username }} on {{ review.created_at.strftime("%b %d, %Y") }}</p>
+  {% if session.get('user_id') == review.user_id %}
+    <p>
+      <a href="{{ url_for('reviews.edit_review', review_id=review.review_id) }}">Edit your review</a>
+      &middot; <a href="{{ url_for('reviews.delete_review', review_id=review.review_id) }}">Delete your review</a>
+    </p>
+  {% endif %}
 
   <section id="review-votes">
     <p>Score: {{ review.score }}</p>

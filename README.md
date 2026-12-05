@@ -127,6 +127,19 @@ and selected `review_tag` rows in one transaction, then redirects to the saved
 review. A failed insert rolls back the entire submission. Form errors keep
 the entered values, and the author always comes from the logged-in session.
 
+`/review/<id>/edit` and `/review/<id>/delete` require the logged-in user to own
+the review. The review page shows its author links to both forms. Editing
+prefills the existing fields and tags, uses the same validation as a new review
+and saves everything in one transaction. It preserves the author, creation
+date, votes, reports and moderation status. Hidden or removed reviews stay off
+public pages after editing.
+
+Deletion first shows a confirmation page. A POST with a valid form token
+permanently deletes the review and every comment/reply's content row in one
+transaction, including their dependent votes and reports. Comment IDs are
+collected before deletion so nested reply cascades cannot leave orphaned
+content. Failed edits or deletions roll back and allow retry.
+
 Comments and replies share `/review/<id>/comment`. Both save their `content`
 and `comment` rows in one transaction. Replies set `parent_comment_id`, which
 must identify a visible comment on the same visible review. Replies appear
@@ -192,6 +205,9 @@ Moderation queue checks cover admin access, the login return path, report and
 content details, escaped text, unresolved filtering and the empty queue.
 Action checks cover hiding/removing content, resolving reports, admin and form
 token protection, stale reports and rollback after a failed resolution.
+Owner action checks cover login, ownership (including admins), prefilled forms,
+validation, form tokens, preserved moderation status, nested deletion without
+orphaned content, and rollback after failed tag inserts or review deletion.
 
 ## Working with the database
 

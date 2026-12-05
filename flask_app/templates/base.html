@@ -2,30 +2,40 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Rate Your Professor{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
   <nav>
-    <a href="/">Home</a>
-    <a href="{{ url_for('reviews.new_review') }}">Write a review</a>
-    {% if session.user_id %}
-      <span>Logged in as {{ session.username }}</span>
-      {% if session.user_type == 'admin' %}
-        <a href="{{ url_for('reviews.admin_reports') }}">Moderation queue</a>
+    <div class="container">
+      <a class="brand" href="/">CSUB Rate Your Professor</a>
+      {% if php_url %}
+        <a href="{{ php_url }}/">Browse professors</a>
       {% endif %}
-      <a href="{{ url_for('auth.logout') }}">Log out</a>
-    {% else %}
-      <a href="{{ url_for('auth.login') }}">Log in</a>
-      <a href="{{ url_for('auth.register') }}">Register</a>
-    {% endif %}
+      <a href="{{ url_for('reviews.new_review') }}">Write a review</a>
+      {% if session.user_id %}
+        <a href="{{ url_for('submissions.submit') }}">Request a professor</a>
+        {% if session.user_type == 'admin' %}
+          <a href="{{ url_for('submissions.admin_list') }}">Requests</a>
+          <a href="{{ url_for('users.admin_users') }}">Users</a>
+          <a href="{{ url_for('reviews.admin_reports') }}">Moderation queue</a>
+        {% endif %}
+        <a href="{{ url_for('account.account') }}">My account</a>
+        <span>Logged in as {{ session.username }}</span>
+        <a href="{{ url_for('auth.logout') }}">Log out</a>
+      {% else %}
+        <a href="{{ url_for('auth.login') }}">Log in</a>
+        <a href="{{ url_for('auth.register') }}">Register</a>
+      {% endif %}
+    </div>
   </nav>
 
-  {# One-time messages from flash(), like "Account created" #}
-  {% for message in get_flashed_messages() %}
-    <p class="flash">{{ message }}</p>
-  {% endfor %}
+  <main class="container">
+    {% for message in get_flashed_messages() %}
+      <p class="flash">{{ message }}</p>
+    {% endfor %}
 
-  <main>
     {% block content %}{% endblock %}
   </main>
 </body>

@@ -10,29 +10,17 @@ from flask import (Blueprint, abort, flash, redirect, render_template, request,
 
 bp = Blueprint("auth", __name__)
 
-# Must match the ENUM on users.class_year in sql/tables.sql
+# same values as the users.class_year ENUM
 CLASS_YEARS = ["Freshman", "Sophomore", "Junior", "Senior", "Graduate"]
 
-# One message for every failed login, so it never reveals whether the
-# username exists
+# same message either way so it doesn't leak which usernames exist
 LOGIN_FAILED = "Incorrect username or password."
 
-# Checked against when the username doesn't exist, so a failed login takes
-# the same time either way and timing can't reveal real usernames either
+# checked when the username doesn't exist so both cases take the same time
 DUMMY_HASH = bcrypt.hashpw(b"not-a-real-password", bcrypt.gensalt())
 
 
-# --- Decorators (#10) -------------------------------------------------------
-# Put these under @bp.route / @app.route on any page that needs a login:
-#
-#     @app.route("/review/new", methods=["GET", "POST"])
-#     @login_required
-#     def new_review():
-#         user_id = session["user_id"]
-#         ...
-
 def login_required(view):
-    """Send logged-out visitors to /login, then back to this page after."""
     @functools.wraps(view)
     def wrapped(*args, **kwargs):
         if "user_id" not in session:
@@ -42,7 +30,6 @@ def login_required(view):
 
 
 def admin_required(view):
-    """Like login_required, but also refuses anyone who isn't an admin (403)."""
     @functools.wraps(view)
     def wrapped(*args, **kwargs):
         if "user_id" not in session:
@@ -54,34 +41,26 @@ def admin_required(view):
 
 
 def safe_next(target):
-    """Only follow ?next= to a page on this site, never to another website."""
+    # only redirect within this site
     if target and target.startswith("/") and not target.startswith("//"):
         return target
     return url_for("test_conn")
 
 
 def password_matches(password, stored_hash):
-    """bcrypt check that treats a malformed stored hash as a wrong password.
-
-    The mock users in data.sql have placeholder hashes until #11, and bcrypt
-    raises ValueError on those instead of returning False.
-    """
+    # bcrypt raises ValueError on a malformed hash instead of returning False
     try:
         return bcrypt.checkpw(password.encode("utf-8"), stored_hash.encode("utf-8"))
     except ValueError:
         return False
 
 
-# --- Register (#8) ----------------------------------------------------------
-
-
 def show_form(error=None):
-    """Render the register form, always with the class year options."""
     return render_template("register.html", class_years=CLASS_YEARS, error=error)
 
 
 def check_email(email_address):
-    """Check the email's format. No DNS lookup, so test addresses work."""
+    # format only, no DNS lookup
     try:
         validate_email(email_address, check_deliverability=False)
         return True
@@ -100,7 +79,6 @@ def register():
         confirm_password = request.form.get("confirm_password", "")
         class_year = request.form.get("class_year") or None
 
-        # Validate everything before touching the database
         if not username or len(username) > 30:
             return show_form("Username must be 1 to 30 characters.")
         if profanity.contains_profanity(username):
@@ -120,7 +98,6 @@ def register():
         if class_year is not None and class_year not in CLASS_YEARS:
             return show_form("Please pick a class year from the list.")
 
-        # Store a bcrypt hash, never the plain password
         password_hash = bcrypt.hashpw(
             password.encode("utf-8"), bcrypt.gensalt()
         ).decode("utf-8")
@@ -137,7 +114,7 @@ def register():
             flash("Account created. You can log in now.")
             return redirect(url_for("auth.login"))
         except mariadb.IntegrityError as e:
-            # MariaDB error 1062 names the unique key that was violated
+            # duplicate key error names the key
             if "uq_users_username" in str(e):
                 return show_form("That username is taken.")
             if "uq_users_email" in str(e):
@@ -148,8 +125,6 @@ def register():
 
     return show_form()
 
-
-# --- Login and logout (#9) --------------------------------------------------
 
 @bp.route("/login", methods=["GET", "POST"])
 def login():
@@ -180,7 +155,6 @@ def login():
             if not password_matches(password, password_hash):
                 return render_template("login.html", error=LOGIN_FAILED, next=next_page)
 
-            # Only reached with the right password, so naming the status is safe
             if user_status != "active":
                 return render_template(
                     "login.html", next=next_page,

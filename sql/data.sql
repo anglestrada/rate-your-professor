@@ -12,20 +12,18 @@
 -- The four named original seed accounts get their @example.com email values.
 -- This file is intended for this mock dataset, not unrelated IDs or records.
 --
--- Save this file on the server, then run from the Linux shell:
---     mariadb csubryp < data.sql
--- Keep the default batch behavior so errors stop import; do not use --force.
--- This file contains no table creation, deletion, or truncation statements.
+-- Original department, course, term, professor, and content IDs are retained.
+-- Professor IDs 1-8 are the names supplied in the original seed; IDs 9-13
+-- are fictional additions. All teaching assignments, reviews, comments,
+-- users, and votes are mock data, not factual evaluations of any person.
+-- Original reports, submissions, hidden review, and removed comment remain.
 --
--- Professor IDs 1-8 retain the supplied names; IDs 9-13 are fictional.
--- All teaching assignments, reviews, comments, users, votes, reports, and
--- submissions are mock data, not factual evaluations of any person.
--- All seeded email addresses use @example.com.
---
--- Every mock user shares one test password, stored here only as a bcrypt hash.
--- The password itself is in the team chat, never in this public repo.
--- Users 5-20 copy user 1's hash. Older databases that still have the original
--- placeholder hashes are updated to the real one below.
+-- All mock email addresses use @example.com. The original four password_hash
+-- strings are retained exactly as provided (they are placeholders).
+-- If Danny has replaced those four hashes, retain his current values when
+-- merging the users INSERT below. New users copy user 1's existing hash,
+-- so no additional literal hashes need to be edited. No working password
+-- is introduced by this file.
 --
 -- Review/content IDs: 1-10 and 19-73. Comment/content IDs: 11-18 and 74-97.
 -- Each professor has five tagged reviews. Of the 65 reviews, 64 are visible;
@@ -176,18 +174,11 @@ WHERE NOT EXISTS (
 
 -- Original accounts: insert only missing IDs, preserving existing hashes.
 
-INSERT INTO `users` (`user_id`, `email`, `username`, `password_hash`, `class_year`, `user_type`, `user_status`, `created_at`, `last_login`)
-SELECT mock_row.`user_id`, mock_row.`email`, mock_row.`username`, mock_row.`password_hash`, mock_row.`class_year`, mock_row.`user_type`, mock_row.`user_status`, mock_row.`created_at`, mock_row.`last_login`
-FROM (
-    SELECT 1 AS `user_id`, 'aestrada@example.com' AS `email`, 'aestrada' AS `username`, '$2y$10$dNUjlZnxrGF6I4yHJaR.Vet4VH4S/nAPAuY.qSu05g8YqipY4PGSK' AS `password_hash`, NULL AS `class_year`, 'user' AS `user_type`, 'active' AS `user_status`, '2025-08-20 14:12:00' AS `created_at`, '2026-10-24 21:05:00' AS `last_login`
-    UNION ALL SELECT 2, 'dvillanueva@example.com', 'dvillanueva', '$2y$10$dNUjlZnxrGF6I4yHJaR.Vet4VH4S/nAPAuY.qSu05g8YqipY4PGSK', 'Senior', 'admin', 'active', '2025-08-15 09:00:00', '2026-10-26 07:50:00'
-    UNION ALL SELECT 3, 'mnuno@example.com', 'mnuno', '$2y$10$dNUjlZnxrGF6I4yHJaR.Vet4VH4S/nAPAuY.qSu05g8YqipY4PGSK', NULL, 'user', 'active', '2025-08-22 10:40:00', '2026-10-23 08:15:00'
-    UNION ALL SELECT 4, 'gcarrillo@example.com', 'gcarrillo', '$2y$10$dNUjlZnxrGF6I4yHJaR.Vet4VH4S/nAPAuY.qSu05g8YqipY4PGSK', NULL, 'user', 'active', '2025-09-01 16:00:00', '2026-10-20 12:00:00'
-) AS mock_row
-WHERE NOT EXISTS (
-    SELECT 1 FROM `users` AS existing_row
-    WHERE existing_row.`user_id` = mock_row.`user_id`
-);
+INSERT INTO `users` (`user_id`, `email`, `username`, `password_hash`, `class_year`, `user_type`, `user_status`, `created_at`, `last_login`) VALUES
+    (1, 'aestrada@example.com', 'aestrada', '$2y$10$placeholderhashplaceholderhashplaceholderhash01', NULL, 'user', 'active', '2025-08-20 14:12:00', '2026-10-24 21:05:00'),
+    (2, 'dvillanueva@example.com', 'dvillanueva', '$2y$10$placeholderhashplaceholderhashplaceholderhash02', 'Senior', 'admin', 'active', '2025-08-15 09:00:00', '2026-10-26 07:50:00'),
+    (3, 'mnuno@example.com', 'mnuno', '$2y$10$placeholderhashplaceholderhashplaceholderhash03', NULL, 'user', 'active', '2025-08-22 10:40:00', '2026-10-23 08:15:00'),
+    (4, 'gcarrillo@example.com', 'gcarrillo', '$2y$10$placeholderhashplaceholderhashplaceholderhash04', NULL, 'user', 'active', '2025-09-01 16:00:00', '2026-10-20 12:00:00');
 
 -- Apply the public mock email values to the four named seed accounts.
 
@@ -225,20 +216,11 @@ FROM (
 
 ) AS mock_user
 CROSS JOIN `users` AS seed_user
-WHERE seed_user.user_id = 1
-  AND NOT EXISTS (
-      SELECT 1 FROM `users` AS existing_user
-      WHERE existing_user.user_id = mock_user.user_id
-  );
+WHERE seed_user.user_id = 1;
 
--- Databases loaded before the real test password existed still hold the
--- placeholder hashes, which no password matches. Replace only those, so
--- accounts with a real password (like new signups) are never touched.
-UPDATE `users`
-SET `password_hash` = '$2y$10$dNUjlZnxrGF6I4yHJaR.Vet4VH4S/nAPAuY.qSu05g8YqipY4PGSK'
-WHERE `password_hash` LIKE '$2y$10$placeholderhash%';
 
--- Original content IDs 1-18 plus new reviews/comments 19-97.
+
+-- Reviews and comments share this parent table and its primary key.
 
 INSERT INTO `content` (`content_id`, `user_id`, `content_type`, `body`, `created_at`, `status`)
 SELECT mock_row.`content_id`, mock_row.`user_id`, mock_row.`content_type`, mock_row.`body`, mock_row.`created_at`, mock_row.`status`

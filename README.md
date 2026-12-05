@@ -10,7 +10,7 @@ MariaDB database (`csubryp`) on Artemis.
 
 | Folder | What goes there |
 |---|---|
-| `sql/` | `tables.sql` (schema), `data.sql` (mock data), `views.sql` (ranking views), `csubryp.sql` (loads all three into `csubryp`) |
+| `sql/` | `tables.sql` (schema), `data.sql` (mock data), `views.sql` (professor score and similarity views), `csubryp.sql` (loads all three into `csubryp`) |
 | `php/` | PHP pages. `includes/` for shared pieces like the connection and nav, `css/` for styles |
 | `flask_app/` | Flask app. `templates/` for HTML, `static/` for CSS, JS and images |
 | `docs/` | ER diagram and other write-ups |
@@ -208,6 +208,12 @@ token protection, stale reports and rollback after a failed resolution.
 Owner action checks cover login, ownership (including admins), prefilled forms,
 validation, form tokens, preserved moderation status, nested deletion without
 orphaned content, and rollback after failed tag inserts or review deletion.
+
+The same command also runs `tests/test_submissions.py`, which covers requesting
+a professor or course (`/submit`) and approving or rejecting requests
+(`/admin/submissions`, admins only), and `tests/test_manage_users.py`, which
+covers suspending, banning and reactivating users (`/admin/users`), and
+`tests/test_account_page.py` for `/account`.
 
 ## Working with the database
 

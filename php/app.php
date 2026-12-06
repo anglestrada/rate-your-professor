@@ -39,6 +39,7 @@ $responseHeaders = [];
 $ch = curl_init($url);
 curl_setopt_array($ch, [
     CURLOPT_CUSTOMREQUEST => $_SERVER['REQUEST_METHOD'],
+    CURLOPT_NOBODY => $_SERVER['REQUEST_METHOD'] === 'HEAD',
     CURLOPT_HTTPHEADER => $headers,
     CURLOPT_RETURNTRANSFER => true,
     CURLOPT_FOLLOWLOCATION => false,

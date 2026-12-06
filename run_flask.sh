@@ -31,6 +31,26 @@ if [ ! -f .env ]; then
   exit 1
 fi
 
+# Check before starting so another user's server cannot pass our health check.
+if ! python3 - "$PORT" <<'PY'
+import socket
+import sys
+
+try:
+    port = int(sys.argv[1])
+    if not 1 <= port <= 65535:
+        raise ValueError
+    with socket.socket() as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", port))
+except (OSError, ValueError):
+    sys.exit(1)
+PY
+then
+  echo "Port $PORT is unavailable. Choose a free FLASK_PORT and match it in php/config.php."
+  exit 1
+fi
+
 if [ ! -x .venv/bin/flask ]; then
   echo "Setting up .venv (first run only)..."
   python3 -m venv .venv
@@ -40,7 +60,8 @@ fi
 tmux new-session -d -s "$SESSION" \
   ".venv/bin/flask --app flask_app/app.py run --host 127.0.0.1 --port $PORT"
 sleep 2
-if curl -s -o /dev/null "http://127.0.0.1:$PORT/static/style.css"; then
+if running && curl --fail --silent --show-error --max-time 5 -o /dev/null \
+    "http://127.0.0.1:$PORT/static/style.css" && running; then
   echo "Flask is running on port $PORT."
 else
   echo "Flask didn't start. Run 'tmux attach -t $SESSION' to see the error."

@@ -1,4 +1,3 @@
-import os
 import secrets
 
 import mariadb
@@ -855,7 +854,6 @@ def render_review_page(review_id, comment_error=None, comment_body="", parent_co
         tags=tags,
         comments=comments,
         logged_in=logged_in(),
-        php_url=os.getenv("PHP_URL", "").rstrip("/"),
         comment_error=comment_error,
         comment_body=comment_body,
         comment_csrf_token=comment_csrf_token,

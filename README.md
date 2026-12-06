@@ -95,6 +95,8 @@ run `./run_flask.sh restart`. `./run_flask.sh stop` stops it, and
 `tmux attach -t flask` shows its output (detach with Ctrl+B then D).
 If port 5134 is taken, set `FLASK_PORT=…` when running the script and
 `define("FLASK_PORT", …)` in `php/config.php`.
+The launcher refuses an occupied port and reports success only while its tmux
+session is alive and Flask's stylesheet returns a successful response.
 
 ## Flask (on your computer, through the tunnel)
 
@@ -236,6 +238,11 @@ a professor or course (`/submit`) and approving or rejecting requests
 (`/admin/submissions`, admins only), and `tests/test_manage_users.py`, which
 covers suspending, banning and reactivating users (`/admin/users`), and
 `tests/test_account_page.py` for `/account`.
+
+`tests/test_artemis_launch.py` also checks startup failures and PHP GET/HEAD
+forwarding using temporary local servers. Proxy checks require PHP CLI with its
+cURL extension; set `REVIEW_TEST_PHP` to its executable or wrapper if needed.
+These deployment checks do not use the database.
 
 ## Working with the database
 

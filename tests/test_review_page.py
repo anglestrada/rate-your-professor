@@ -1358,6 +1358,17 @@ class ReviewPageTests(unittest.TestCase):
             "https://example.com/ryp/professorpage.php?id=1",
         )
 
+    def test_review_php_links_follow_proxy_prefix_and_explicit_url(self):
+        headers = {"X-Forwarded-Prefix": "/~student/ryp/app.php"}
+        for configured, expected in (("", "/~student/ryp"),
+                                     ("https://example.com/ryp/", "https://example.com/ryp")):
+            with self.subTest(php_url=configured), patch.dict(os.environ, PHP_URL=configured):
+                response = self.client.get("/review/1", headers=headers)
+                self.assertEqual(response.status_code, 200)
+                links = Links(response.get_data(as_text=True)).links
+                self.assertEqual(links["Browse professors"], expected + "/")
+                self.assertEqual(links["\u2190 Back to professor"], expected + "/professorpage.php?id=1")
+
     def test_new_review_requires_login(self):
         for method in ("GET", "POST"):
             with self.subTest(method=method):

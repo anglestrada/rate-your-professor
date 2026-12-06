@@ -43,6 +43,10 @@ def admin_required(view):
 def safe_next(target):
     # only redirect within this site
     if target and target.startswith("/") and not target.startswith("//"):
+        # next is a path inside the app; add the app.php prefix if it's missing
+        root = request.script_root
+        if root and not target.startswith(root + "/"):
+            target = root + target
         return target
     return url_for("test_conn")
 

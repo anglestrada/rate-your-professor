@@ -74,6 +74,30 @@ Get teammates' changes with `cd ~/ryp && git pull`.
 The repo lives in `~/ryp`, and only the `php/` folder is linked into
 `public_html`. That keeps `.git/` and `.env` off the web.
 
+## Flask on Artemis
+
+`php/app.php` forwards requests to Flask running on Artemis, so the Flask
+pages open from the PHP site, off campus too, with no tunnel:
+`https://artemis.cs.csub.edu/~YOUR_ARTEMIS_USERNAME/ryp/app.php/`. The PHP
+nav's Log In and Sign Up buttons go there.
+
+After the PHP setup above:
+
+```sh
+cd ~/ryp
+cp .env.example .env               # DB_HOST=localhost, DB_PORT=3306, fill in the rest
+./run_flask.sh                     # first run also creates .venv
+```
+
+`run_flask.sh` starts Flask in a tmux session called `flask`, listening only
+on `127.0.0.1:5134`. It keeps running after you log out. After a `git pull`,
+run `./run_flask.sh restart`. `./run_flask.sh stop` stops it, and
+`tmux attach -t flask` shows its output (detach with Ctrl+B then D).
+If port 5134 is taken, set `FLASK_PORT=…` when running the script and
+`define("FLASK_PORT", …)` in `php/config.php`.
+The launcher refuses an occupied port and reports success only while its tmux
+session is alive and Flask's stylesheet returns a successful response.
+
 ## Flask (on your computer, through the tunnel)
 
 Start the tunnel. Run it again after a reboot, sleep or Wi-Fi change.
@@ -214,6 +238,11 @@ a professor or course (`/submit`) and approving or rejecting requests
 (`/admin/submissions`, admins only), and `tests/test_manage_users.py`, which
 covers suspending, banning and reactivating users (`/admin/users`), and
 `tests/test_account_page.py` for `/account`.
+
+`tests/test_artemis_launch.py` also checks startup failures and PHP GET/HEAD
+forwarding using temporary local servers. Proxy checks require PHP CLI with its
+cURL extension; set `REVIEW_TEST_PHP` to its executable or wrapper if needed.
+These deployment checks do not use the database.
 
 ## Working with the database
 

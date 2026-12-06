@@ -7,3 +7,6 @@ define("DB_HOST", "localhost");
 define("DB_NAME", "csubryp");
 define("DB_USER", "your_artemis_username");
 define("DB_PASSWORD", "your_mariadb_password");
+
+// Port that run_flask.sh starts Flask on. Only change it if 5134 is taken.
+// define("FLASK_PORT", 5134);

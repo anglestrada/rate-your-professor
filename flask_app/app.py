@@ -1,8 +1,9 @@
 import os
 
 import mariadb
-from flask import Flask, render_template
+from flask import Flask, render_template, request
 from dotenv import load_dotenv
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .auth import bp as auth_bp
 from .review import bp as reviews_bp
@@ -14,6 +15,8 @@ load_dotenv()
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY")
+# php/app.php forwards requests here and says which URL prefix it serves
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
 
 def get_db():
@@ -35,7 +38,10 @@ app.register_blueprint(account_bp)
 
 @app.context_processor
 def php_link():
-    return {"php_url": os.getenv("PHP_URL", "").rstrip("/")}
+    php_url = os.getenv("PHP_URL", "").rstrip("/")
+    if not php_url and request.script_root.endswith("/app.php"):
+        php_url = request.script_root[:-len("/app.php")]
+    return {"php_url": php_url}
 
 
 @app.route("/")

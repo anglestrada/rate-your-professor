@@ -19,8 +19,8 @@ $isHome = $currentPage === 'index.php';
             <a class="<? //= $currentPage === 'department.php' ? 'active' : '' 
                         ?>" href="department.php">Departments</a>
             <div class="mobile-auth">
-                <a href="../login">Log In</a>
-                <a class="button button-primary" href="../register">Sign Up</a>
+                <a href="app.php/login">Log In</a>
+                <a class="button button-primary" href="app.php/register">Sign Up</a>
             </div>
         </nav>
 
@@ -40,8 +40,8 @@ $isHome = $currentPage === 'index.php';
         <?php endif; ?>
 
         <div class="desktop-auth">
-            <a class="login-link" href="/login">Log In</a>
-            <a class="button button-primary" href="/register">Sign Up</a>
+            <a class="login-link" href="app.php/login">Log In</a>
+            <a class="button button-primary" href="app.php/register">Sign Up</a>
         </div>
 
         <label class="nav-toggle-label" for="nav-toggle" aria-label="Toggle navigation">

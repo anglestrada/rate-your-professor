@@ -1,0 +1,78 @@
+<?php
+// Serves the Flask pages through this PHP site, so they work off campus
+// without a tunnel. Flask runs on Artemis (see run_flask.sh) and only
+// listens on 127.0.0.1, so this file is the only way in.
+// app.php/login is passed to Flask as /login.
+
+$configFile = __DIR__ . '/config.php';
+if (file_exists($configFile)) {
+    require_once $configFile;
+}
+$port = defined('FLASK_PORT') ? FLASK_PORT : 5134;
+
+$prefix = $_SERVER['SCRIPT_NAME'];
+$path = $_SERVER['PATH_INFO'] ?? '';
+if ($path === '') {
+    header('Location: ' . $prefix . '/');
+    exit;
+}
+$url = "http://127.0.0.1:$port" . $path;
+if (($_SERVER['QUERY_STRING'] ?? '') !== '') {
+    $url .= '?' . $_SERVER['QUERY_STRING'];
+}
+
+$headers = [
+    'X-Forwarded-Prefix: ' . $prefix,
+    'X-Forwarded-Proto: ' . (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http'),
+    'X-Forwarded-Host: ' . $_SERVER['HTTP_HOST'],
+    'X-Forwarded-For: ' . $_SERVER['REMOTE_ADDR'],
+    'Expect:',
+];
+foreach (['CONTENT_TYPE' => 'Content-Type', 'HTTP_COOKIE' => 'Cookie',
+          'HTTP_ACCEPT' => 'Accept', 'HTTP_USER_AGENT' => 'User-Agent'] as $key => $name) {
+    if (isset($_SERVER[$key])) {
+        $headers[] = "$name: " . $_SERVER[$key];
+    }
+}
+
+$responseHeaders = [];
+$ch = curl_init($url);
+curl_setopt_array($ch, [
+    CURLOPT_CUSTOMREQUEST => $_SERVER['REQUEST_METHOD'],
+    CURLOPT_HTTPHEADER => $headers,
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_FOLLOWLOCATION => false,
+    CURLOPT_CONNECTTIMEOUT => 3,
+    CURLOPT_TIMEOUT => 30,
+    CURLOPT_HEADERFUNCTION => function ($ch, $line) use (&$responseHeaders) {
+        $responseHeaders[] = rtrim($line, "\r\n");
+        return strlen($line);
+    },
+]);
+if (!in_array($_SERVER['REQUEST_METHOD'], ['GET', 'HEAD'], true)) {
+    curl_setopt($ch, CURLOPT_POSTFIELDS, file_get_contents('php://input'));
+}
+$body = curl_exec($ch);
+
+if ($body === false) {
+    http_response_code(503);
+    echo '<!doctype html><title>Flask is not running</title>',
+         '<p style="font-family: Arial, sans-serif">The login, review and account pages are offline right now. ',
+         'Start them on Artemis with <code>~/ryp/run_flask.sh</code>.</p>';
+    exit;
+}
+http_response_code(curl_getinfo($ch, CURLINFO_RESPONSE_CODE));
+
+$pass = ['content-type', 'location', 'set-cookie', 'cache-control', 'vary'];
+foreach ($responseHeaders as $line) {
+    $name = strtolower(strtok($line, ':'));
+    if (!in_array($name, $pass, true)) {
+        continue;
+    }
+    if ($name === 'set-cookie') {
+        // keep the login cookie inside this site instead of all of artemis
+        $line = preg_replace('/;\s*Path=\/(?=;|$)/i', '; Path=' . $prefix, $line);
+    }
+    header($line, false);
+}
+echo $body;

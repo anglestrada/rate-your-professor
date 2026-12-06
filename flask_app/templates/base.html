@@ -9,7 +9,7 @@
 <body>
   <nav>
     <div class="container">
-      <a class="brand" href="/">CSUB Rate Your Professor</a>
+      <a class="brand" href="{{ url_for('test_conn') }}">CSUB Rate Your Professor</a>
       {% if php_url %}
         <a href="{{ php_url }}/">Browse professors</a>
       {% endif %}

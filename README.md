@@ -10,7 +10,7 @@ MariaDB database (`csubryp`) on Artemis.
 
 | Folder | What goes there |
 |---|---|
-| `sql/` | `tables.sql` (schema), `data.sql` (mock data), `views.sql` (professor score and similarity views), `csubryp.sql` (loads all three into `csubryp`) |
+| `sql/` | `tables.sql` (schema), `data.sql` (mock data), `views.sql` (score, similarity and report views), `triggers.sql`, `procedures.sql`, `csubryp.sql` (loads all of them into `csubryp`) |
 | `php/` | PHP pages. `includes/` for shared pieces like the connection and nav, `css/` for styles |
 | `flask_app/` | Flask app. `templates/` for HTML, `static/` for CSS, JS and images |
 | `docs/` | ER diagram and other write-ups |
@@ -237,8 +237,12 @@ The same command also runs `tests/test_submissions.py`, which covers requesting
 a professor or course (`/submit`) and approving or rejecting requests
 (`/admin/submissions`, admins only), and `tests/test_manage_users.py`, which
 covers suspending, banning and reactivating users (`/admin/users`),
-`tests/test_account_page.py` for `/account`, and
-`tests/test_admin_dashboard.py` for the admin dashboard (`/admin`).
+`tests/test_account_page.py` for `/account`,
+`tests/test_admin_dashboard.py` for the admin dashboard (`/admin`), and
+`tests/test_admin_report.py` for the site report and its CSV export
+(`/admin/statistics`), the activity log (`/admin/activity`), and editing and
+deleting your own comments. That last file also loads `views.sql`,
+`triggers.sql` and `procedures.sql`.
 
 `tests/test_artemis_launch.py` also checks startup failures and PHP GET/HEAD
 forwarding using temporary local servers. Proxy checks require PHP CLI with its
@@ -260,6 +264,10 @@ cd ~/ryp/sql
 ```
 
 Don't use `csubryp.sql` for this. Its first line is `USE csubryp`.
+
+On a database that already has the Phase 4 tables, reload `sql/triggers.sql`
+to apply the one-review-per-section rule to edits. This replaces triggers and
+keeps existing reviews and history rows.
 
 ## Team rules
 

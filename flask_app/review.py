@@ -12,6 +12,9 @@ bp = Blueprint("reviews", __name__)
 # JSON routes for the PHP pages, at the bottom of this file
 api = Blueprint("reviews_api", __name__, url_prefix="/api")
 
+DUPLICATE_SECTION_SIGNAL = "This user already reviewed this section"
+DUPLICATE_SECTION_ERROR = "You already reviewed this section. Edit your review instead."
+
 GRADE_OPTIONS = (
     "A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-",
     "D+", "D", "D-", "F", "CR", "NC", "W", "IP",
@@ -158,10 +161,14 @@ def new_review():
                 else:
                     try:
                         review_id = save_review(db, cur, session["user_id"], data)
-                    except mariadb.Error:
-                        current_app.logger.exception("Failed to save a review")
-                        errors = ["We couldn't save your review. Please try again."]
-                        status = 500
+                    except mariadb.Error as e:
+                        if e.sqlstate == "45000" and e.errmsg == DUPLICATE_SECTION_SIGNAL:
+                            errors = [DUPLICATE_SECTION_ERROR]
+                            status = 400
+                        else:
+                            current_app.logger.exception("Failed to save a review")
+                            errors = ["We couldn't save your review. Please try again."]
+                            status = 500
                     else:
                         session.pop("review_csrf_token", None)
                         flash("Your review was posted.")
@@ -277,10 +284,14 @@ def edit_review(review_id):
             else:
                 try:
                     update_review(db, cur, review_id, data)
-                except mariadb.Error:
-                    current_app.logger.exception("Failed to update a review")
-                    errors = ["We couldn't update your review. Please try again."]
-                    status = 500
+                except mariadb.Error as e:
+                    if e.sqlstate == "45000" and e.errmsg == DUPLICATE_SECTION_SIGNAL:
+                        errors = [DUPLICATE_SECTION_ERROR]
+                        status = 400
+                    else:
+                        current_app.logger.exception("Failed to update a review")
+                        errors = ["We couldn't update your review. Please try again."]
+                        status = 500
                 else:
                     session.pop("edit_review_csrf_token", None)
                     flash("Your review was updated.")
@@ -1027,7 +1038,9 @@ def api_new_review():
             return jsonify(errors=errors), 400
         try:
             review_id = save_review(db, cur, session["user_id"], review)
-        except mariadb.Error:
+        except mariadb.Error as e:
+            if e.sqlstate == "45000" and e.errmsg == DUPLICATE_SECTION_SIGNAL:
+                return jsonify(errors=[DUPLICATE_SECTION_ERROR]), 400
             current_app.logger.exception("Failed to save a review from the API")
             return jsonify(errors=["We couldn't save your review. Please try again."]), 500
     finally:
@@ -1042,8 +1055,8 @@ def api_new_review():
 def api_new_comment(review_id):
     """Comment on a review, or reply to a comment with parent_comment_id.
 
-    Uses the same checks and save_comment() as new_comment(). The author is
-    always the logged-in user from the session.
+    Uses the same checks as new_comment(), then saves with the sp_add_comment
+    procedure. The author is always the logged-in user from the session.
     """
     from .app import get_db
 
@@ -1079,8 +1092,15 @@ def api_new_comment(review_id):
         if error is not None:
             return jsonify(errors=[error]), 400
         try:
-            comment_id = save_comment(db, cur, session["user_id"], review_id, body, parent_id)
-        except mariadb.Error:
+            cur.callproc("sp_add_comment",
+                         (session["user_id"], review_id, parent_id, body, None))
+            comment_id = cur.fetchone()["p_comment_id"]
+            while cur.nextset():
+                pass
+            db.commit()
+        except mariadb.Error as e:
+            if e.sqlstate == "45000":
+                return jsonify(errors=[e.errmsg]), 400
             current_app.logger.exception("Failed to save a comment from the API")
             return jsonify(errors=["We couldn't post your comment. Please try again."]), 500
     finally:
@@ -1258,7 +1278,9 @@ def api_update_review(review_id):
             return jsonify(errors=errors), 400
         try:
             update_review(db, cur, review_id, cleaned)
-        except mariadb.Error:
+        except mariadb.Error as e:
+            if e.sqlstate == "45000" and e.errmsg == DUPLICATE_SECTION_SIGNAL:
+                return jsonify(errors=[DUPLICATE_SECTION_ERROR]), 400
             current_app.logger.exception("Failed to update a review from the API")
             return jsonify(errors=["We couldn't update your review. Please try again."]), 500
     finally:

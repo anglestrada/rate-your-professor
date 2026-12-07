@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+
+{% block title %}Site report{% endblock %}
+
+{% block content %}
+  <h1>Site report</h1>
+  <p>CSUB Rate Your Professor &middot; {{ today.strftime("%B %d, %Y") }} &middot; visible reviews only</p>
+
+  <p class="no-print">
+    <button type="button" id="print-report">Print or save as PDF</button>
+    <input id="filter" placeholder="Filter rows">
+  </p>
+
+  {% for report in reports %}
+    <section class="report">
+      <h2>{{ report.title }}</h2>
+      {% if report.rows %}
+        <table class="sortable">
+          <thead>
+            <tr>
+              {% for header in report.headers %}
+                <th{% if report.rows[0][loop.index0] is number %} class="num"{% endif %}>{{ header }}</th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in report.rows %}
+              <tr>
+                {% for cell in row %}
+                  {% if cell is none %}
+                    <td class="num">&ndash;</td>
+                  {% elif cell is number %}
+                    <td class="num">
+                      {{ cell }}
+                      {% if report.headers[loop.index0] == 'Avg rating' %}
+                        <span class="track"><span class="bar" style="width: {{ (cell | float) * 20 }}%"></span></span>
+                      {% endif %}
+                    </td>
+                  {% else %}
+                    <td>{{ cell }}</td>
+                  {% endif %}
+                {% endfor %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <p class="no-print">
+          <a href="{{ url_for('admin.statistics_csv', name=report.name) }}">Download CSV</a>
+        </p>
+      {% else %}
+        <p>No data yet.</p>
+      {% endif %}
+    </section>
+  {% endfor %}
+
+  <script>
+    document.getElementById("print-report").addEventListener("click", function () {
+      window.print();
+    });
+
+    document.getElementById("filter").addEventListener("input", function () {
+      var text = this.value.toLowerCase();
+      document.querySelectorAll(".sortable tbody tr").forEach(function (row) {
+        row.hidden = row.textContent.toLowerCase().indexOf(text) === -1;
+      });
+    });
+
+    document.querySelectorAll(".sortable th").forEach(function (th) {
+      th.addEventListener("click", function () {
+        var body = th.closest("table").tBodies[0];
+        var column = th.cellIndex;
+        var down = th.dataset.dir !== "down";
+        var rows = Array.from(body.rows);
+        rows.sort(function (a, b) {
+          var x = a.cells[column].textContent.trim();
+          var y = b.cells[column].textContent.trim();
+          var nx = parseFloat(x), ny = parseFloat(y);
+          var order = isNaN(nx) || isNaN(ny) ? x.localeCompare(y) : nx - ny;
+          return down ? -order : order;
+        });
+        th.parentNode.querySelectorAll("th").forEach(function (other) {
+          delete other.dataset.dir;
+        });
+        th.dataset.dir = down ? "down" : "up";
+        rows.forEach(function (row) { body.appendChild(row); });
+      });
+    });
+  </script>
+{% endblock %}

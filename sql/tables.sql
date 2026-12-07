@@ -15,6 +15,8 @@ DROP TABLE IF EXISTS tag;
 DROP TABLE IF EXISTS review_tag;
 DROP TABLE IF EXISTS report;
 DROP TABLE IF EXISTS submission;
+DROP TABLE IF EXISTS review_history;
+DROP TABLE IF EXISTS deleted_content;
 
 
 -- THE CATALOG: departement, professors, course, term, teaching
@@ -219,4 +221,29 @@ CREATE TABLE submission (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 
+-- ==========================
+-- Filled in by the triggers in triggers.sql
+-- ===============================
+CREATE TABLE review_history (
+    history_id      INT UNSIGNED     NOT NULL AUTO_INCREMENT,
+    review_id       INT UNSIGNED     NOT NULL,
+    old_rating      TINYINT UNSIGNED NOT NULL,
+    old_difficulty  TINYINT UNSIGNED NOT NULL,
+    new_rating      TINYINT UNSIGNED NOT NULL,
+    new_difficulty  TINYINT UNSIGNED NOT NULL,
+    changed_at      DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    changed_by      VARCHAR(100)     NOT NULL,
+    PRIMARY KEY (history_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE deleted_content (
+    content_id    INT UNSIGNED NOT NULL,
+    user_id       INT UNSIGNED NOT NULL,
+    content_type  ENUM('review','comment') NOT NULL,
+    body          TEXT         NOT NULL,
+    created_at    DATETIME     NOT NULL,
+    status        ENUM('visible','hidden','removed') NOT NULL,
+    deleted_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_by    VARCHAR(100) NOT NULL,
+    PRIMARY KEY (content_id, deleted_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

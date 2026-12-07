@@ -55,6 +55,7 @@ h1,h2,h3,.brand-copy strong,.card-title { font-family:"Manrope", sans-serif; }
 .quick-links { display:flex; align-items:center; gap:10px; margin-top:16px; font-size:12px; color:#7a8492; }
 .quick-links button { border:0; background:none; color:var(--blue); font-weight:700; padding:0; }
 .hero-art { height:340px; position:relative; }
+.hero-art img { width:100%; height:100%; object-fit:contain; }
 .sun { width:270px; height:270px; position:absolute; right:40px; top:0; border-radius:50%; background:#edf3f9; border:1px solid #e1e8f1; }
 .arch { width:330px; height:165px; background:var(--navy); position:absolute; right:0; bottom:18px; border-radius:150px 150px 2px 2px; display:flex; align-items:flex-end; justify-content:center; gap:22px; padding:28px 38px 0; box-shadow:13px 16px 0 #e4ad08; }
 .arch:before { content:"CSUB"; color:#fff; position:absolute; top:34px; font:800 18px "Manrope"; letter-spacing:4px; }
@@ -1035,3 +1036,38 @@ a.page-link:hover { border-color: var(--blue); background: #f7faff; }
 .notice-dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 /* Without JavaScript the popup shows in the page instead */
 .review-form-card dialog.notice-dialog[open]:not(:modal) { position: static; margin: 0 0 16px; box-shadow: none; border: 1px solid var(--line); }
+
+/* Keep the logged-in navbar on one line */
+.nav-inner { gap: 16px; }
+.nav-links { gap: 16px; }
+.nav-links > a, .login-link, .nav-user, .nav-logout .button { white-space: nowrap; }
+.nav-user { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.nav-search { flex: 0 1 230px; min-width: 150px; width: auto; }
+.search-box-compact .search-button { width: auto; min-width: 0; padding: 0 12px; font-size: 12px; }
+@media (max-width: 1180px) { .nav-search { display: none; } .nav-search + .desktop-auth { margin-left: auto; } }
+
+/* Header logo */
+.brand-logo { height: 38px; width: auto; display: block; }
+.brand-copy small { font-size: 11px; text-transform: none; letter-spacing: 0; font-weight: 600; margin-top: 3px; }
+
+/* Site report and activity log (admin_statistics.php, admin_activity.php) */
+.report-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+.report-tools input { min-height: 44px; min-width: 240px; padding: 0 12px; border: 1px solid #bfc9d6; border-radius: 7px; }
+.report-section { margin-bottom: 44px; }
+.report-section h2 { font-size: 22px; color: var(--navy); margin-bottom: 12px; }
+.report-section .admin-table-wrap { margin-bottom: 10px; }
+.admin-table th.num, .admin-table td.num { text-align: right; white-space: nowrap; }
+.sortable th { cursor: pointer; user-select: none; }
+.sortable th[data-dir="up"]::after { content: " \25B2"; }
+.sortable th[data-dir="down"]::after { content: " \25BC"; }
+.rating-track { display: inline-block; width: 80px; height: 8px; margin-left: 8px; background: #e6ebf2; border-radius: 4px; vertical-align: middle; }
+.rating-bar { display: block; height: 8px; background: var(--blue); border-radius: 4px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.account-list .admin-row-actions { margin-top: 10px; }
+
+@media print {
+    .navbar, footer, .no-print { display: none !important; }
+    .page { min-height: 0; padding-top: 0; }
+    .admin-table-wrap { overflow: visible; }
+    .report-section h2 { page-break-after: avoid; }
+    .admin-table tr { page-break-inside: avoid; }
+}

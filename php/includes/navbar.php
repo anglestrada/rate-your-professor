@@ -26,7 +26,7 @@ $navReturnTo = in_array($currentPage, ['login.php', 'register.php'], true)
 <header class="navbar<?= $navIsAdmin ? ' has-admin-bar' : '' ?>">
     <div class="nav-inner">
         <a class="brand" href="index.php" aria-label="CSUB Rate home">
-            <span class="brand-mark">R</span>
+            <img class="brand-logo" src="images/roadrunner.png" alt="">
             <span class="brand-copy"><strong>CSUB Rate</strong><small>Your Professor</small></span>
         </a>
 
@@ -80,6 +80,8 @@ $navReturnTo = in_array($currentPage, ['login.php', 'register.php'], true)
             'admin_requests.php' => 'Requests',
             'admin_reports.php' => 'Moderation Queue',
             'admin_users.php' => 'Users',
+            'admin_statistics.php' => 'Site Report',
+            'admin_activity.php' => 'Activity Log',
         ];
         $adminCurrent = $currentPage === 'admin_approve.php' ? 'admin_requests.php' : $currentPage;
         ?>

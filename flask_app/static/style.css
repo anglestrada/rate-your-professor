@@ -195,3 +195,80 @@ blockquote {
         overflow-x: auto;
     }
 }
+
+.actions {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    margin-top: 10px;
+}
+
+.actions form {
+    margin: 0;
+}
+
+.actions button {
+    padding: 6px 14px;
+    font-size: 14px;
+}
+
+th.num,
+td.num {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.sortable th {
+    cursor: pointer;
+}
+
+.sortable th[data-dir="up"]::after {
+    content: " \25B2";
+}
+
+.sortable th[data-dir="down"]::after {
+    content: " \25BC";
+}
+
+.track {
+    display: inline-block;
+    width: 80px;
+    height: 10px;
+    margin-left: 8px;
+    background: #eee;
+    border-radius: 3px;
+    vertical-align: middle;
+}
+
+.bar {
+    display: block;
+    height: 10px;
+    background: #0056b3;
+    border-radius: 3px;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+
+.report {
+    margin-bottom: 35px;
+}
+
+@media print {
+    nav,
+    .no-print {
+        display: none;
+    }
+
+    .container {
+        max-width: none;
+        padding: 0;
+    }
+
+    h2 {
+        page-break-after: avoid;
+    }
+
+    tr {
+        page-break-inside: avoid;
+    }
+}

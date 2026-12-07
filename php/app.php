@@ -39,6 +39,9 @@ $phpPages = [
     '#^/admin/submissions$#' => 'admin_requests.php',
     '#^/admin/submissions/(\d+)/approve$#' => 'admin_approve.php?id=$1',
     '#^/admin/users$#' => 'admin_users.php',
+    '#^/admin/statistics$#' => 'admin_statistics.php',
+    '#^/admin/activity$#' => 'admin_activity.php',
+    '#^/account/comment/(\d+)/edit$#' => 'edit_comment.php?id=$1',
 ];
 if (in_array($_SERVER['REQUEST_METHOD'], ['GET', 'HEAD'], true)) {
     foreach ($phpPages as $pattern => $page) {
@@ -102,7 +105,7 @@ if ($body === false) {
 }
 http_response_code(curl_getinfo($ch, CURLINFO_RESPONSE_CODE));
 
-$pass = ['content-type', 'location', 'set-cookie', 'cache-control', 'vary'];
+$pass = ['content-type', 'content-disposition', 'location', 'set-cookie', 'cache-control', 'vary'];
 foreach ($responseHeaders as $line) {
     $name = strtolower(strtok($line, ':'));
     if (!in_array($name, $pass, true)) {

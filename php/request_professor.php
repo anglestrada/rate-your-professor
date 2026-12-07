@@ -37,6 +37,27 @@ if ($profId) {
         show_message_page(404, 'Professor not found', "That professor doesn't exist.");
     }
 }
+
+// From a professor's page the course must already be on the site; these
+// fill the suggestion list. Flask checks again when the request is sent.
+$addableCourses = [];
+if ($professor) {
+    try {
+        $query = get_pdo_connection()->prepare("
+            SELECT c.subject, c.course_number, c.title
+            FROM course AS c
+            WHERE NOT EXISTS (
+                SELECT 1 FROM teaching AS t
+                WHERE t.course_id = c.course_id AND t.prof_id = ?
+            )
+            ORDER BY c.subject, c.course_number
+        ");
+        $query->execute([$professor['prof_id']]);
+        $addableCourses = $query->fetchAll(PDO::FETCH_ASSOC);
+    } catch (PDOException $e) {
+        error_log($e->getMessage());
+    }
+}
 $professorName = $professor ? $professor['first_name'] . ' ' . $professor['last_name'] : null;
 
 $token = form_token();
@@ -157,7 +178,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$errors) {
                 <div id="course-field" class="stack-form">
                     <label for="class_code">Course code</label>
                     <input id="class_code" name="class_code" maxlength="20" placeholder="CMPS 3420"
-                           value="<?= htmlspecialchars($values['class_code']) ?>"<?= $professor ? ' required' : '' ?>>
+                           aria-describedby="class-code-hint"
+                           <?= $professor ? 'list="addable-courses" autocomplete="off" required' : '' ?>
+                           value="<?= htmlspecialchars($values['class_code']) ?>">
+                    <?php if ($professor): ?>
+                        <datalist id="addable-courses">
+                            <?php foreach ($addableCourses as $course): ?>
+                                <option value="<?= htmlspecialchars($course['subject'] . ' ' . $course['course_number']) ?>">
+                                    <?= htmlspecialchars($course['title']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </datalist>
+                        <small id="class-code-hint" class="field-hint">Choose a course that's already on the site.</small>
+                    <?php else: ?>
+                        <small id="class-code-hint" class="field-hint">Only for courses that aren't on the site yet.
+                            To add an existing course to a professor, open their page and choose
+                            <strong>Add a Course</strong>.</small>
+                    <?php endif; ?>
                     <?php if ($professor): ?>
                         <label for="request-terms">Semesters taught</label>
                         <input id="request-terms" name="terms" maxlength="400" required autocomplete="off"

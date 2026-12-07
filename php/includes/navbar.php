@@ -39,7 +39,7 @@ $navReturnTo = in_array($currentPage, ['login.php', 'register.php'], true)
             <a class="<?= $currentPage === 'courses.php' ? 'active' : '' ?>" href="courses.php">Courses</a>
             <a class="<?= $currentPage === 'department.php' ? 'active' : '' 
                         ?>" href="department.php">Departments</a>
-            <a class="<?= $currentPage === 'request_professor.php' ? 'active' : '' ?>" href="request_professor.php">Request a Professor</a>
+            <a class="<?= $currentPage === 'request_professor.php' ? 'active' : '' ?>" href="request_professor.php">Request</a>
             <div class="mobile-auth">
                 <?= $navAccountLinks ?>
             </div>

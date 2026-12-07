@@ -60,6 +60,36 @@ def term_label(term):
     return f"{term[0]} {term[1]}"
 
 
+def split_class_code(class_code):
+    """"cmps-3420" -> ("CMPS", "3420"), or None if it isn't a course code."""
+    match = CLASS_CODE.match(class_code or "")
+    return (match.group(1).upper(), match.group(2).upper()) if match else None
+
+
+def course_request_error(cur, class_code, prof_id, professor_name):
+    """Rules about whether the requested course is already on the site.
+
+    From a professor's page (prof_id set), the course must already exist and
+    not be listed for that professor yet; approving links it to them.
+    From the Request page (no prof_id), the course must not exist yet;
+    approving adds it.
+    """
+    subject, number = split_class_code(class_code)
+    code = f"{subject} {number}"
+    course = find_course(cur, subject, number)
+    if prof_id is None:
+        if course is not None:
+            return (f"{code} is already on the site. To add it to a professor, "
+                    "open their page and choose Add a Course.")
+        return None
+    if course is None:
+        return (f"{code} isn't on the site yet. Request the course itself from "
+                "the Request page first, then add it to this professor.")
+    if professor_teaches(cur, prof_id, course["course_id"]):
+        return f"{professor_name} already has {code} listed."
+    return None
+
+
 def departments(cur):
     cur.execute("SELECT dept_id, code, dept_name AS name FROM department ORDER BY code")
     return cur.fetchall()
@@ -221,10 +251,17 @@ def api_submit():
                                  {d["code"] for d in departments(cur)})
         if error is not None:
             return jsonify(error=error), 400
+        professor_name = None
         if prof_id is not None:
-            cur.execute("SELECT prof_id FROM professor WHERE prof_id = ?", (prof_id,))
-            if cur.fetchone() is None:
+            cur.execute("SELECT first_name, last_name FROM professor WHERE prof_id = ?", (prof_id,))
+            professor = cur.fetchone()
+            if professor is None:
                 return jsonify(error="That professor doesn't exist."), 400
+            professor_name = f"{professor['first_name']} {professor['last_name']}"
+        if kind == "course":
+            error = course_request_error(cur, class_code, prof_id, professor_name)
+            if error is not None:
+                return jsonify(error=error), 409
         submission_id = save_submission(conn, cur, session["user_id"],
                                         kind, prof_name, class_code, dept,
                                         prof_id=prof_id, terms=terms)

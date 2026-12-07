@@ -2,12 +2,24 @@ import re
 
 import mariadb
 from better_profanity import profanity
+<<<<<<< HEAD
 from flask import (Blueprint, abort, flash, redirect, render_template, request,
                    session, url_for)
 
 from .auth import admin_required, login_required
 
 bp = Blueprint("submissions", __name__)
+=======
+from flask import (Blueprint, abort, flash, jsonify, redirect, render_template,
+                   request, session, url_for)
+
+from .api import api_login_required, json_body
+from .auth import admin_required, login_required
+
+bp = Blueprint("submissions", __name__)
+# JSON routes for the PHP pages, after submit() below
+api = Blueprint("submissions_api", __name__, url_prefix="/api")
+>>>>>>> local-updated
 
 TYPES = ["professor", "course"]
 
@@ -24,6 +36,50 @@ def clean(field):
     return request.form.get(field, "").strip()
 
 
+<<<<<<< HEAD
+=======
+def submission_error(kind, prof_name, class_code, dept, dept_codes):
+    """Return an error message for an invalid request, or None.
+
+    Shared by submit() and the JSON API so both apply the same rules.
+    """
+    if kind not in TYPES:
+        return "Choose a professor or a course."
+    if dept is not None and dept not in dept_codes:
+        return "Choose a department from the list."
+
+    if kind == "professor":
+        if not prof_name:
+            return "Enter the professor's name."
+        if len(prof_name) > 100:
+            return "The name can be at most 100 characters."
+        if profanity.contains_profanity(prof_name):
+            return "Please enter the professor's real name."
+    else:
+        if not class_code:
+            return "Enter the course code, like CMPS 3420."
+        if len(class_code) > 20 or not CLASS_CODE.match(class_code):
+            return "Enter the course code like CMPS 3420."
+    return None
+
+
+def save_submission(conn, cur, user_id, kind, prof_name, class_code, dept):
+    """Save a checked request. Only the field for its type is kept."""
+    if kind == "professor":
+        class_code = None
+    else:
+        prof_name = None
+    cur.execute(
+        "INSERT INTO submission"
+        " (user_id, submission_type, submitted_prof_name, submitted_dept, submitted_class_code)"
+        " VALUES (?, ?, ?, ?, ?)",
+        (user_id, kind, prof_name, dept, class_code),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+>>>>>>> local-updated
 @bp.route("/submit", methods=["GET", "POST"])
 @login_required
 def submit():
@@ -45,6 +101,7 @@ def submit():
         class_code = clean("class_code")
         dept = clean("dept") or None
 
+<<<<<<< HEAD
         if kind not in TYPES:
             return show_form("Choose a professor or a course.")
         if dept is not None and dept not in {d["code"] for d in depts}:
@@ -72,6 +129,14 @@ def submit():
             (session["user_id"], kind, prof_name, dept, class_code),
         )
         conn.commit()
+=======
+        error = submission_error(kind, prof_name, class_code, dept,
+                                 {d["code"] for d in depts})
+        if error is not None:
+            return show_form(error)
+
+        save_submission(conn, cur, session["user_id"], kind, prof_name, class_code, dept)
+>>>>>>> local-updated
     finally:
         cur.close()
         conn.close()
@@ -80,6 +145,57 @@ def submit():
     return redirect(url_for("test_conn"))
 
 
+<<<<<<< HEAD
+=======
+@api.route("/submissions/options")
+def api_submission_options():
+    from .app import get_db
+
+    conn = get_db()
+    cur = conn.cursor(dictionary=True)
+    try:
+        depts = [{"code": d["code"], "name": d["name"]} for d in departments(cur)]
+    finally:
+        cur.close()
+        conn.close()
+    return jsonify(types=TYPES, departments=depts)
+
+
+@api.route("/submissions", methods=["POST"])
+@api_login_required
+def api_submit():
+    from .app import get_db
+
+    data = json_body()
+    if data is None:
+        return jsonify(error="Send a JSON object."), 415
+
+    def text(key):
+        value = data.get(key)
+        return value.strip() if isinstance(value, str) else ""
+
+    kind = text("submission_type")
+    prof_name = text("prof_name")
+    class_code = text("class_code")
+    dept = text("dept") or None
+
+    conn = get_db()
+    cur = conn.cursor(dictionary=True)
+    try:
+        error = submission_error(kind, prof_name, class_code, dept,
+                                 {d["code"] for d in departments(cur)})
+        if error is not None:
+            return jsonify(error=error), 400
+        submission_id = save_submission(conn, cur, session["user_id"],
+                                        kind, prof_name, class_code, dept)
+    finally:
+        cur.close()
+        conn.close()
+
+    return jsonify(submission_id=submission_id), 201
+
+
+>>>>>>> local-updated
 @bp.route("/admin/submissions")
 @admin_required
 def admin_list():

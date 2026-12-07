@@ -3,6 +3,8 @@ error_reporting(E_ALL);
 ini_set('display_errors', 1);
 
 require_once 'config.php';
+require_once 'includes/flask.php';
+require_once 'includes/review_form.php';
 
 // chk_user();
 
@@ -69,6 +71,47 @@ try {
         if (!$professor) {
             http_response_code(404);
             exit("Professor Not Found");
+        }
+
+
+        /*
+         * Write a review: the course and term choices.
+         * "Courses taught" below joins each course's terms into one string,
+         * so this lists every course/term pair separately, with the
+         * teaching_id Flask needs to save the review.
+         */
+        $writeMode = isset($_GET['write'])
+            || $_SERVER['REQUEST_METHOD'] === 'POST';
+
+        $teachingOptions = [];
+
+        if ($writeMode) {
+
+            $teachingQuery = $conn->prepare("
+                SELECT
+                    t.teaching_id,
+                    t.course_id,
+                    c.subject,
+                    c.course_number,
+                    c.title,
+                    tt.season,
+                    tt.term_year
+                FROM teaching AS t
+                JOIN course AS c
+                    ON t.course_id = c.course_id
+                JOIN term AS tt
+                    ON t.term_id = tt.term_id
+                WHERE t.prof_id = ?
+                ORDER BY
+                    c.subject,
+                    c.course_number,
+                    tt.term_year DESC,
+                    FIELD(tt.season, 'Spring', 'Summer', 'Fall', 'Winter') DESC
+            ");
+
+            $teachingQuery->execute([$id]);
+
+            $teachingOptions = $teachingQuery->fetchAll(PDO::FETCH_ASSOC);
         }
 
 
@@ -242,6 +285,37 @@ try {
     http_response_code(500);
 
     exit("Database error");
+}
+
+
+/*
+ * Write a review. PHP collects the answers; Flask checks and saves them.
+ * Runs before any HTML so it can redirect after a successful post.
+ */
+$reviewPosted = false;
+
+if (!$showDirectory) {
+
+    $reviewPosted = isset($_GET['posted']);
+
+    $reviewUser = current_user();
+
+    $reviewValues = review_form_defaults();
+
+    $reviewErrors = [];
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        [$reviewValues, $reviewErrors] = submit_review_form($id, $teachingOptions);
+    }
+
+    if ($writeMode && $reviewUser !== null && !empty($teachingOptions)) {
+        $reviewToken = form_token();
+        $reviewChoices = review_form_choices($reviewValues['tags']);
+    }
+
+    $writeReviewLink = $reviewUser === null
+        ? 'login.php?next=' . urlencode('professorpage.php?id=' . $id . '&write=1')
+        : 'professorpage.php?id=' . $id . '&write=1#write-review';
 }
 
 
@@ -549,6 +623,12 @@ function displayReplies($commentsByParent, $parentId = 0)
 
                 </div>
 
+                <a
+                    class="button button-primary"
+                    href="<?= htmlspecialchars($writeReviewLink) ?>">
+                    Write a Review
+                </a>
+
             </section>
 
 
@@ -850,7 +930,15 @@ function displayReplies($commentsByParent, $parentId = 0)
          STUDENT REVIEWS
          ======================================================== -->
 
-            <section class="reviews-section">
+            <?php if ($writeMode) {
+                include 'includes/review_form_view.php';
+            } ?>
+
+            <section class="reviews-section" id="reviews">
+
+                <?php if ($reviewPosted): ?>
+                    <p class="form-notice">Your review was posted.</p>
+                <?php endif; ?>
 
                 <div class="content-heading reviews-heading">
 

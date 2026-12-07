@@ -1,7 +1,35 @@
 <?php
+<<<<<<< HEAD
 $currentPage = basename($_SERVER['PHP_SELF']);
 $isHome = $currentPage === 'index.php';
 ?>
+=======
+require_once __DIR__ . '/flask.php';
+
+$currentPage = basename($_SERVER['PHP_SELF']);
+$isHome = $currentPage === 'index.php';
+$navUser = current_user();
+$navReturnTo = in_array($currentPage, ['login.php', 'register.php'], true)
+    ? 'index.php' : this_page();
+?>
+<?php ob_start(); // the same account links are shown in the mobile and desktop menus ?>
+<?php if ($navUser): ?>
+    <span class="nav-user">Hi, <?= htmlspecialchars($navUser['username']) ?></span>
+    <a class="login-link" href="account.php">My Account</a>
+    <?php if ($navUser['user_type'] === 'admin'): ?>
+        <a class="login-link" href="app.php/admin">Admin</a>
+    <?php endif; ?>
+    <form class="nav-logout" method="POST" action="logout.php">
+        <input type="hidden" name="login_token" value="<?= htmlspecialchars(login_token()) ?>">
+        <input type="hidden" name="next" value="<?= htmlspecialchars($navReturnTo) ?>">
+        <button type="submit" class="button button-secondary">Log Out</button>
+    </form>
+<?php else: ?>
+    <a class="login-link" href="login.php?next=<?= urlencode($navReturnTo) ?>">Log In</a>
+    <a class="button button-primary" href="register.php">Sign Up</a>
+<?php endif; ?>
+<?php $navAccountLinks = ob_get_clean(); ?>
+>>>>>>> local-updated
 <header class="navbar">
     <div class="nav-inner">
         <a class="brand" href="index.php" aria-label="CSUB Rate home">
@@ -18,9 +46,15 @@ $isHome = $currentPage === 'index.php';
             <a class="<?= $currentPage === 'courses.php' ? 'active' : '' ?>" href="courses.php">Courses</a>
             <a class="<? //= $currentPage === 'department.php' ? 'active' : '' 
                         ?>" href="department.php">Departments</a>
+<<<<<<< HEAD
             <div class="mobile-auth">
                 <a href="app.php/login">Log In</a>
                 <a class="button button-primary" href="app.php/register">Sign Up</a>
+=======
+            <a class="<?= $currentPage === 'request_professor.php' ? 'active' : '' ?>" href="request_professor.php">Request a Professor</a>
+            <div class="mobile-auth">
+                <?= $navAccountLinks ?>
+>>>>>>> local-updated
             </div>
         </nav>
 
@@ -40,8 +74,12 @@ $isHome = $currentPage === 'index.php';
         <?php endif; ?>
 
         <div class="desktop-auth">
+<<<<<<< HEAD
             <a class="login-link" href="app.php/login">Log In</a>
             <a class="button button-primary" href="app.php/register">Sign Up</a>
+=======
+            <?= $navAccountLinks ?>
+>>>>>>> local-updated
         </div>
 
         <label class="nav-toggle-label" for="nav-toggle" aria-label="Toggle navigation">
@@ -50,4 +88,8 @@ $isHome = $currentPage === 'index.php';
             </svg>
         </label>
     </div>
+<<<<<<< HEAD
 </header>
+=======
+</header>
+>>>>>>> local-updated

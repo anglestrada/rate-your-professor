@@ -5,17 +5,21 @@ from flask import Flask, render_template, request
 from dotenv import load_dotenv
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+from .api import bp as api_bp
 from .auth import bp as auth_bp
-from .review import bp as reviews_bp
-from .submissions import bp as submissions_bp
+from .review import bp as reviews_bp, api as reviews_api_bp
+from .submissions import bp as submissions_bp, api as submissions_api_bp
 from .users import bp as users_bp
-from .account import bp as account_bp
+from .account import bp as account_bp, api as account_api_bp
 from .admin import bp as admin_bp
 
 load_dotenv()
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY")
+# The login cookie is shared with the PHP pages. Lax stops browsers from
+# sending it on form posts that come from other sites.
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 # php/app.php forwards requests here and says which URL prefix it serves
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
@@ -30,6 +34,13 @@ def get_db():
     )
 
 
+# JSON API for the PHP pages, all under /api
+app.register_blueprint(api_bp)
+app.register_blueprint(reviews_api_bp)
+app.register_blueprint(submissions_api_bp)
+app.register_blueprint(account_api_bp)
+
+# Flask's own HTML pages
 app.register_blueprint(auth_bp)
 app.register_blueprint(reviews_bp)
 app.register_blueprint(submissions_bp)
@@ -57,4 +68,3 @@ def test_conn():
     row = cur.fetchone()
     conn.close()
     return render_template("index.html", count=row[0])
-

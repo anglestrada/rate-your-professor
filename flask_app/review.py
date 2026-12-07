@@ -2,11 +2,23 @@ import secrets
 
 import mariadb
 from flask import (Blueprint, abort, current_app, flash, redirect,
+<<<<<<< HEAD
                    render_template, request, session, url_for)
 
 from .auth import admin_required, login_required
 
 bp = Blueprint("reviews", __name__)
+=======
+                   jsonify, render_template, request, session, url_for)
+from werkzeug.datastructures import MultiDict
+
+from .api import api_login_required, json_body
+from .auth import admin_required, login_required
+
+bp = Blueprint("reviews", __name__)
+# JSON routes for the PHP pages, at the bottom of this file
+api = Blueprint("reviews_api", __name__, url_prefix="/api")
+>>>>>>> local-updated
 
 GRADE_OPTIONS = (
     "A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-",
@@ -862,3 +874,139 @@ def render_review_page(review_id, comment_error=None, comment_body="", parent_co
         vote_error_comment_id=vote_error_comment_id,
         vote_csrf_token=vote_csrf_token,
     )
+<<<<<<< HEAD
+=======
+
+
+# ---------------------------------------------------------------------------
+# JSON API for the PHP pages (php/professorpage.php and php/tag_search.php).
+# These reuse validate_review() and save_review() above, so a review written
+# from PHP follows exactly the same rules as one written on /review/new.
+# ---------------------------------------------------------------------------
+
+REVIEW_FIELDS = ("teaching_id", "body", "rating", "difficulty", "grade",
+                 "attendance", "textbook", "would_retake")
+MAX_ID = 4294967295  # INT UNSIGNED
+
+
+def form_from_json(data):
+    """Turn a JSON review into the form shape validate_review() expects."""
+    pairs = []
+    for field in REVIEW_FIELDS:
+        value = data.get(field)
+        if value is None:
+            value = ""
+        elif isinstance(value, bool):
+            value = str(int(value))
+        else:
+            value = str(value)
+        pairs.append((field, value))
+    tags = data.get("tags", [])
+    if not isinstance(tags, list):
+        tags = ["not a list"]  # validate_review() reports it as an invalid tag
+    pairs.extend(("tags", str(tag)) for tag in tags)
+    return MultiDict(pairs)
+
+
+@api.route("/reviews/options")
+def api_review_options():
+    return jsonify(grades=list(GRADE_OPTIONS))
+
+
+@api.route("/reviews", methods=["POST"])
+@api_login_required
+def api_new_review():
+    from .app import get_db
+
+    data = json_body()
+    if data is None:
+        return jsonify(errors=["Send a JSON object."]), 415
+    form = form_from_json(data)
+
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    try:
+        teaching_ids = set()
+        try:
+            teaching_id = int(form.get("teaching_id", ""))
+        except ValueError:
+            teaching_id = None
+        if teaching_id is not None and 1 <= teaching_id <= MAX_ID:
+            cur.execute("SELECT teaching_id FROM teaching WHERE teaching_id = ?", (teaching_id,))
+            teaching_ids = {row["teaching_id"] for row in cur.fetchall()}
+        cur.execute("SELECT tag_id FROM tag")
+        tag_ids = {row["tag_id"] for row in cur.fetchall()}
+
+        review, errors = validate_review(form, teaching_ids, tag_ids)
+        if errors:
+            return jsonify(errors=errors), 400
+        try:
+            review_id = save_review(db, cur, session["user_id"], review)
+        except mariadb.Error:
+            current_app.logger.exception("Failed to save a review from the API")
+            return jsonify(errors=["We couldn't save your review. Please try again."]), 500
+    finally:
+        cur.close()
+        db.close()
+
+    return jsonify(review_id=review_id), 201
+
+
+@api.route("/tags")
+def api_tags():
+    """Tags for the review form.
+
+    ?q=word   tags whose label contains the word, most used first
+    ?ids=1,2  these tags, so PHP can show the ones a user already picked
+    ?limit=n  how many to return (1-20, default 10)
+    With neither q nor ids, returns the most used tags.
+    """
+    from .app import get_db
+
+    try:
+        limit = max(1, min(int(request.args.get("limit", "10")), 20))
+    except ValueError:
+        limit = 10
+    ids = request.args.get("ids", "").strip()
+    query = request.args.get("q", "").strip()[:40]  # tag.label is VARCHAR(40)
+
+    wanted = []
+    if ids:
+        try:
+            wanted = sorted({int(value) for value in ids.split(",") if value.strip()})[:20]
+        except ValueError:
+            return jsonify(error="ids must be a comma-separated list of numbers."), 400
+        if not wanted:
+            return jsonify(tags=[])
+
+    db = get_db()
+    cur = db.cursor(dictionary=True)
+    try:
+        if wanted:
+            placeholders = ", ".join("?" for _ in wanted)
+            cur.execute(
+                f"SELECT tag_id, label FROM tag WHERE tag_id IN ({placeholders}) ORDER BY label",
+                wanted,
+            )
+        else:
+            # escape LIKE wildcards so "%" or "_" are searched for literally
+            pattern = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            cur.execute(
+                f"""
+                SELECT t.tag_id, t.label
+                FROM tag AS t
+                LEFT JOIN review_tag AS rt ON rt.tag_id = t.tag_id
+                WHERE t.label LIKE ?
+                GROUP BY t.tag_id, t.label
+                ORDER BY COUNT(rt.review_id) DESC, t.label
+                LIMIT {limit}
+                """,
+                (f"%{pattern}%",),
+            )
+        tags = cur.fetchall()
+    finally:
+        cur.close()
+        db.close()
+
+    return jsonify(tags=tags)
+>>>>>>> local-updated

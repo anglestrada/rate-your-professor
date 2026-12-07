@@ -813,3 +813,77 @@ a { color:inherit; }
 #leaderboard .leaderboard-score {
     font-weight: bold;
 }
+
+/* Log in, sign up and the logged-in navbar (login.php, register.php, includes/navbar.php) */
+.nav-user { color: var(--ink); font-weight: 700; font-size: 14px; white-space: nowrap; }
+.nav-logout { margin: 0; }
+.mobile-auth .login-link { padding: 0; }
+
+.auth-page { display: flex; justify-content: center; }
+.auth-card { width: 100%; max-width: 460px; padding: 32px; border: 1px solid var(--line); border-radius: 12px; background: var(--white); box-shadow: 0 8px 24px rgba(7, 31, 69, .06); }
+.auth-card h1 { margin: 6px 0 20px; color: var(--navy); }
+.auth-form,
+.stack-form { display: flex; flex-direction: column; gap: 6px; }
+.auth-form[hidden],
+.stack-form[hidden],
+.tag-search[hidden] { display: none; }
+.auth-form label,
+.stack-form label,
+.stack-form legend { margin-top: 10px; font-weight: 600; font-size: 14px; }
+.auth-form input,
+.auth-form select,
+.stack-form input:not([type="checkbox"]):not([type="radio"]),
+.stack-form select,
+.stack-form textarea { min-height: 43px; padding: 0 12px; border: 1px solid #bfc9d6; border-radius: 7px; background: var(--white); color: var(--ink); width: 100%; }
+.stack-form textarea { padding: 10px 12px; resize: vertical; }
+.auth-form input:focus,
+.auth-form select:focus,
+.stack-form input:focus,
+.stack-form select:focus,
+.stack-form textarea:focus { outline: 2px solid var(--blue2); outline-offset: 1px; }
+.auth-form .button,
+.stack-form > .button { margin-top: 18px; }
+.form-intro { margin-bottom: 16px; }
+.choice-group { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 18px; }
+.choice-group legend { width: 100%; padding: 0; }
+.choice-group label { margin-top: 6px; font-weight: 500; display: flex; align-items: center; gap: 6px; }
+
+/* Write a Review on professorpage.php (includes/review_form_view.php) */
+.review-form-card { margin: 0 0 34px; }
+.review-form-card .content-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 16px; }
+.form-row > div { display: flex; flex-direction: column; gap: 6px; }
+.tag-picker { border: 1px solid var(--line); border-radius: 10px; padding: 4px 16px 16px; margin: 14px 0 0; }
+.tag-options,
+.tag-results { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tag-chip { display: inline-flex; align-items: center; gap: 6px; margin: 0 !important; padding: 6px 12px; border: 1px solid #bfc9d6; border-radius: 999px; font-weight: 500 !important; cursor: pointer; }
+.tag-chip:has(input:checked) { border-color: var(--blue); background: #eef4fc; color: var(--blue); }
+.tag-search { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.tag-results { color: var(--muted); font-size: 14px; }
+.tag-result { padding: 6px 12px; border: 1px dashed var(--blue); border-radius: 999px; background: var(--white); color: var(--blue); font-weight: 600; }
+.tag-result:hover { background: #eef4fc; }
+
+/* My Account (account.php) */
+.account-header { display: flex; align-items: center; gap: 18px; margin-bottom: 28px; }
+.account-header h1 { color: var(--navy); margin: 4px 0; }
+.account-section { margin-bottom: 24px; }
+.account-section .content-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.account-list { list-style: none; margin: 0; padding: 0; }
+.account-list li { padding: 14px 0; border-top: 1px solid var(--line); display: block; }
+.account-list li p + p { margin-top: 6px; }
+.status-pending { color: #8a6100; font-weight: 700; }
+.status-approved { color: #1f6b3a; font-weight: 700; }
+.status-rejected { color: #9b1c1c; font-weight: 700; }
+.auth-switch { margin-top: 18px; color: var(--muted); font-size: 14px; }
+.auth-switch a { color: var(--blue); font-weight: 700; }
+
+.form-error,
+.form-notice { margin-bottom: 14px; padding: 10px 14px; border-radius: 7px; font-size: 14px; }
+.form-error { background: #fdecec; color: #9b1c1c; border: 1px solid #f5c2c2; }
+.form-notice { background: #eaf6ee; color: #1f6b3a; border: 1px solid #b9e0c6; }
+
+.pw-rules { margin: 8px 0 0; padding-left: 0; list-style: none; font-size: 13px; }
+.pw-rules li { color: #a33; }
+.pw-rules li::before { content: "✗ "; }
+.pw-rules li.ok { color: #2a7a2a; }
+.pw-rules li.ok::before { content: "✓ "; }

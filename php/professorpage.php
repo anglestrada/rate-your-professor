@@ -3,8 +3,12 @@ error_reporting(E_ALL);
 ini_set('display_errors', 1);
 
 require_once 'config.php';
+require_once 'includes/flask.php';
+require_once 'includes/review_form.php';
+require_once 'includes/reply_form.php';
 
-// chk_user();
+// Who is visiting (null if not logged in), checked with Flask's /api/me
+$currentUser = chk_user();
 
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 
@@ -13,6 +17,15 @@ $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
  * If an ID exists, display that professor's profile.
  */
 $showDirectory = !$id || $id < 1;
+
+/*
+ * The directory loads PROFESSORS_PER_BATCH professors at a time, in
+ * alphabetical order by last name. Scrolling near the bottom asks for
+ * the next batch with professorpage.php?offset=N&partial=1.
+ */
+const PROFESSORS_PER_BATCH = 15;
+
+$directoryOffset = max(0, filter_input(INPUT_GET, 'offset', FILTER_VALIDATE_INT) ?: 0);
 
 try {
     $conn = get_pdo_connection();
@@ -36,12 +49,25 @@ try {
                 ON p.dept_id = d.dept_id
             ORDER BY
                 p.last_name ASC,
-                p.first_name ASC
+                p.first_name ASC,
+                p.prof_id ASC
+            LIMIT ? OFFSET ?
         ");
+
+        // One more than a batch, to tell whether another batch follows.
+        // Bound as integers: as text, MariaDB would reject LIMIT '16'.
+        $directoryQuery->bindValue(1, PROFESSORS_PER_BATCH + 1, PDO::PARAM_INT);
+        $directoryQuery->bindValue(2, $directoryOffset, PDO::PARAM_INT);
 
         $directoryQuery->execute();
 
         $professors = $directoryQuery->fetchAll(PDO::FETCH_ASSOC);
+
+        $nextOffset = count($professors) > PROFESSORS_PER_BATCH
+            ? $directoryOffset + PROFESSORS_PER_BATCH
+            : null;
+
+        $professors = array_slice($professors, 0, PROFESSORS_PER_BATCH);
 
         /*
      * ------------------------------------------------------------
@@ -69,6 +95,48 @@ try {
         if (!$professor) {
             http_response_code(404);
             exit("Professor Not Found");
+        }
+
+
+        /*
+         * Write a review: the course and term choices.
+         * "Courses taught" below joins each course's terms into one string,
+         * so this lists every course/term pair separately, with the
+         * teaching_id Flask needs to save the review.
+         */
+        $writeMode = isset($_GET['write'])
+            || ($_SERVER['REQUEST_METHOD'] === 'POST'
+                && ($_POST['action'] ?? 'review') === 'review');
+
+        $teachingOptions = [];
+
+        if ($writeMode) {
+
+            $teachingQuery = $conn->prepare("
+                SELECT
+                    t.teaching_id,
+                    t.course_id,
+                    c.subject,
+                    c.course_number,
+                    c.title,
+                    tt.season,
+                    tt.term_year
+                FROM teaching AS t
+                JOIN course AS c
+                    ON t.course_id = c.course_id
+                JOIN term AS tt
+                    ON t.term_id = tt.term_id
+                WHERE t.prof_id = ?
+                ORDER BY
+                    c.subject,
+                    c.course_number,
+                    tt.term_year DESC,
+                    FIELD(tt.season, 'Spring', 'Summer', 'Fall', 'Winter') DESC
+            ");
+
+            $teachingQuery->execute([$id]);
+
+            $teachingOptions = $teachingQuery->fetchAll(PDO::FETCH_ASSOC);
         }
 
 
@@ -188,6 +256,7 @@ try {
                 r.grade,
                 c.body,
                 c.created_at,
+                u.username,
                 co.subject,
                 co.course_number,
                 co.title AS course_title
@@ -201,6 +270,10 @@ try {
 
             JOIN content AS c
                 ON r.review_id = c.content_id
+
+            -- content.user_id is the author of every review and comment
+            JOIN users AS u
+                ON c.user_id = u.user_id
 
             WHERE t.prof_id = ?
               AND c.status = 'visible'
@@ -221,11 +294,15 @@ try {
                 cm.comment_id,
                 cm.parent_comment_id,
                 c.body,
-                c.created_at
+                c.created_at,
+                u.username
             FROM comment AS cm
 
             JOIN content AS c
                 ON cm.comment_id = c.content_id
+
+            JOIN users AS u
+                ON c.user_id = u.user_id
 
             WHERE cm.review_id = ?
               AND c.status = 'visible'
@@ -246,15 +323,112 @@ try {
 
 
 /*
- * Recursively display replies to a review/comment.
+ * Write a review. PHP collects the answers; Flask checks and saves them.
+ * Runs before any HTML so it can redirect after a successful post.
  */
-function displayReplies($commentsByParent, $parentId = 0)
+$reviewPosted = false;
+
+// One-time messages, like "Your review was deleted." from delete_review.php
+$flash = take_flash_messages();
+
+if (!$showDirectory) {
+
+    $reviewPosted = isset($_GET['posted']);
+
+    $reviewUser = $currentUser;
+
+    $reviewValues = review_form_defaults();
+
+    $reviewErrors = [];
+
+    $replyState = null;
+
+    $reviewIdsOnPage = array_map('intval', array_column($reviews, 'review_id'));
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (($_POST['action'] ?? 'review') === 'reply') {
+            $replyState = submit_reply_form('professorpage.php?id=' . $id, $reviewIdsOnPage);
+        } else {
+            [$reviewValues, $reviewErrors] = submit_review_form($id, $teachingOptions);
+        }
+    }
+
+    // One form token serves the review form and every Reply form
+    $pageToken = $currentUser !== null ? form_token() : '';
+
+    if ($writeMode && $reviewUser !== null && !empty($teachingOptions)) {
+        $reviewToken = $pageToken;
+        $reviewChoices = review_form_choices($reviewValues['tags']);
+    }
+
+    // Open the replies of the review that was just replied to, or whose
+    // reply form has an error, so the new reply or the error is visible.
+    $openRepliesFor = $replyState['review_id']
+        ?? filter_input(INPUT_GET, 'review', FILTER_VALIDATE_INT);
+
+    $replyPage = [
+        'url' => 'professorpage.php?id=' . $id,
+        'user' => $currentUser,
+        'token' => $pageToken,
+        'reply' => $replyState,
+    ];
+
+    $writeReviewLink = $reviewUser === null
+        ? 'login.php?next=' . urlencode('professorpage.php?id=' . $id . '&write=1')
+        : 'professorpage.php?id=' . $id . '&write=1#write-review';
+}
+
+
+/*
+ * One card in the professor directory.
+ */
+function directory_card(array $professor): string
+{
+    $initials = strtoupper(
+        substr($professor['first_name'], 0, 1) . substr($professor['last_name'], 0, 1)
+    );
+    $html = '<a class="professor-directory-card" href="professorpage.php?id='
+        . urlencode($professor['prof_id']) . '">';
+    $html .= '<div class="avatar">' . htmlspecialchars($initials) . '</div>';
+    $html .= '<div class="professor-directory-copy">';
+    $html .= '<strong>' . htmlspecialchars($professor['first_name'] . ' ' . $professor['last_name']) . '</strong>';
+    if (!empty($professor['title'])) {
+        $html .= '<span>' . htmlspecialchars($professor['title']) . '</span>';
+    }
+    $html .= '<small>' . htmlspecialchars($professor['department']) . '</small>';
+    $html .= '</div>';
+    $html .= '<span class="directory-arrow">›</span>';
+    return $html . '</a>';
+}
+
+
+/*
+ * Infinite scroll asks for the next batch of cards as JSON:
+ * {"html": "<a ...>...</a>...", "next": 30} ("next" is null after the last batch).
+ */
+if ($showDirectory && isset($_GET['partial'])) {
+    header('Content-Type: application/json');
+    header('Cache-Control: no-store');
+    echo json_encode([
+        'html' => implode('', array_map('directory_card', $professors)),
+        'next' => $nextOffset,
+    ]);
+    exit;
+}
+
+
+/*
+ * Recursively display replies to a review/comment.
+ * $replyPage and $reviewId are for each comment's Reply button.
+ * $open shows the replies already expanded.
+ */
+function displayReplies($commentsByParent, $parentId = 0, array $replyPage = [], int $reviewId = 0, bool $open = false)
 {
     if (empty($commentsByParent[$parentId])) {
         return;
     }
 
-    echo '<details class="review-replies">';
+    echo '<details class="review-replies"' . ($open ? ' open' : '') . '>';
 
     echo '<summary>Show replies</summary>';
 
@@ -262,20 +436,31 @@ function displayReplies($commentsByParent, $parentId = 0)
 
     foreach ($commentsByParent[$parentId] as $comment) {
 
-        echo '<div class="review-comment">';
+        $username = $comment['username'];
+
+        echo '<div class="review-comment" id="comment-' . (int)$comment['comment_id'] . '">';
 
         echo '<div class="comment-header">';
-        echo '<span class="comment-avatar">S</span>';
-        echo '<strong>Student</strong>';
+        echo '<span class="comment-avatar">'
+            . htmlspecialchars(strtoupper(mb_substr($username, 0, 1)))
+            . '</span>';
+        echo '<strong>' . htmlspecialchars($username) . '</strong>';
         echo '</div>';
 
         echo '<p>'
             . nl2br(htmlspecialchars($comment['body']))
             . '</p>';
 
+        if ($replyPage) {
+            echo reply_box($replyPage, $reviewId, (int)$comment['comment_id']);
+        }
+
         displayReplies(
             $commentsByParent,
-            $comment['comment_id']
+            $comment['comment_id'],
+            $replyPage,
+            $reviewId,
+            $open
         );
 
         echo '</div>';
@@ -313,7 +498,7 @@ function displayReplies($commentsByParent, $parentId = 0)
 
     <link
         rel="stylesheet"
-        href="../styles/style.css">
+        href="<?= htmlspecialchars(stylesheet_url()) ?>">
 
 </head>
 
@@ -369,83 +554,83 @@ function displayReplies($commentsByParent, $parentId = 0)
 
             <?php else: ?>
 
+                <?php if ($directoryOffset > 0): ?>
+                    <p class="directory-restart"><a href="professorpage.php">‹ Back to the start of the list</a></p>
+                <?php endif; ?>
+
                 <section class="professor-directory-grid">
 
                     <?php foreach ($professors as $directoryProfessor): ?>
-
-                        <a
-                            class="professor-directory-card"
-                            href="professorpage.php?id=<?= urlencode(
-                                                            $directoryProfessor['prof_id']
-                                                        ) ?>">
-
-                            <div class="avatar">
-
-                                <?= htmlspecialchars(
-                                    strtoupper(
-                                        substr(
-                                            $directoryProfessor['first_name'],
-                                            0,
-                                            1
-                                        )
-                                            .
-                                            substr(
-                                                $directoryProfessor['last_name'],
-                                                0,
-                                                1
-                                            )
-                                    )
-                                ) ?>
-
-                            </div>
-
-                            <div class="professor-directory-copy">
-
-                                <strong>
-
-                                    <?= htmlspecialchars(
-                                        $directoryProfessor['first_name']
-                                    ) ?>
-
-                                    <?= htmlspecialchars(
-                                        $directoryProfessor['last_name']
-                                    ) ?>
-
-                                </strong>
-
-                                <?php if (!empty($directoryProfessor['title'])): ?>
-
-                                    <span>
-                                        <?= htmlspecialchars(
-                                            $directoryProfessor['title']
-                                        ) ?>
-                                    </span>
-
-                                <?php endif; ?>
-
-                                <small>
-
-                                    <?= htmlspecialchars(
-                                        $directoryProfessor['department']
-                                    ) ?>
-
-                                </small>
-
-                            </div>
-
-                            <span class="directory-arrow">
-                                ›
-                            </span>
-
-                        </a>
-
+                        <?= directory_card($directoryProfessor) ?>
                     <?php endforeach; ?>
 
                 </section>
 
+                <?php if ($nextOffset !== null): ?>
+                    <!-- Infinite scroll: the script below loads the next batch when this
+                         link comes near the screen. Without JavaScript it's a normal link. -->
+                    <div class="directory-more">
+                        <a
+                            class="button button-secondary"
+                            id="load-more-professors"
+                            href="professorpage.php?offset=<?= (int)$nextOffset ?>"
+                            data-next="<?= (int)$nextOffset ?>">
+                            Show more professors
+                        </a>
+                    </div>
+                <?php endif; ?>
+
             <?php endif; ?>
 
         </main>
+
+        <script>
+            (function () {
+                const more = document.getElementById("load-more-professors");
+                const grid = document.querySelector(".professor-directory-grid");
+                if (!more || !grid || !("IntersectionObserver" in window)) return;
+
+                let loading = false;
+
+                async function loadNext() {
+                    if (loading || !more.dataset.next) return;
+                    loading = true;
+                    more.textContent = "Loading…";
+                    try {
+                        const response = await fetch(
+                            "professorpage.php?partial=1&offset=" + encodeURIComponent(more.dataset.next)
+                        );
+                        if (!response.ok) throw new Error("HTTP " + response.status);
+                        const data = await response.json();
+                        grid.insertAdjacentHTML("beforeend", data.html);
+                        if (data.next === null) {
+                            observer.disconnect();
+                            more.parentElement.remove();
+                            return;
+                        }
+                        more.dataset.next = data.next;
+                        more.href = "professorpage.php?offset=" + data.next;
+                        more.textContent = "Show more professors";
+                    } catch (error) {
+                        // Leave the link as a fallback the user can click
+                        more.textContent = "Show more professors";
+                    } finally {
+                        loading = false;
+                    }
+                }
+
+                more.addEventListener("click", function (event) {
+                    event.preventDefault();
+                    loadNext();
+                });
+
+                // Start loading a little before the link scrolls into view
+                const observer = new IntersectionObserver(function (entries) {
+                    if (entries.some(entry => entry.isIntersecting)) loadNext();
+                }, { rootMargin: "400px 0px" });
+                observer.observe(more);
+            })();
+        </script>
 
 
     <?php else: ?>
@@ -548,6 +733,12 @@ function displayReplies($commentsByParent, $parentId = 0)
                     </div>
 
                 </div>
+
+                <a
+                    class="button button-primary"
+                    href="<?= htmlspecialchars($writeReviewLink) ?>">
+                    Write a Review
+                </a>
 
             </section>
 
@@ -850,7 +1041,36 @@ function displayReplies($commentsByParent, $parentId = 0)
          STUDENT REVIEWS
          ======================================================== -->
 
-            <section class="reviews-section">
+            <?php if ($writeMode) {
+                include 'includes/review_form_view.php';
+            } ?>
+
+            <section class="reviews-section" id="reviews">
+
+                <?= flash_html($flash) ?>
+
+                <?php if ($reviewPosted): ?>
+                    <p class="form-notice">Your review was posted.</p>
+                <?php endif; ?>
+
+                <?php if (isset($_GET['replied'])): ?>
+                    <p class="form-notice">Your reply was posted.</p>
+                <?php endif; ?>
+
+                <?php
+                // Reply errors for a review that isn't shown here have no
+                // Reply form to appear in, so show them at the top instead.
+                if (
+                    $replyState !== null
+                    && !in_array($replyState['review_id'], $reviewIdsOnPage, true)
+                ):
+                    foreach ($replyState['errors'] as $error):
+                ?>
+                        <p class="form-error" role="alert"><?= htmlspecialchars($error) ?></p>
+                <?php
+                    endforeach;
+                endif;
+                ?>
 
                 <div class="content-heading reviews-heading">
 
@@ -886,7 +1106,9 @@ function displayReplies($commentsByParent, $parentId = 0)
 
                         <?php foreach ($reviews as $review): ?>
 
-                            <article class="review-card">
+                            <article
+                                class="review-card"
+                                id="review-<?= (int)$review['review_id'] ?>">
 
                                 <!-- Review header -->
 
@@ -911,6 +1133,18 @@ function displayReplies($commentsByParent, $parentId = 0)
                                             <?= htmlspecialchars(
                                                 $review['course_title']
                                             ) ?>
+
+                                        </small>
+
+                                        <small class="review-author">
+
+                                            Reviewed by
+
+                                            <strong>
+                                                <?= htmlspecialchars(
+                                                    $review['username']
+                                                ) ?>
+                                            </strong>
 
                                         </small>
 
@@ -1047,10 +1281,26 @@ function displayReplies($commentsByParent, $parentId = 0)
                                 }
 
                                 displayReplies(
-                                    $commentsByParent
+                                    $commentsByParent,
+                                    0,
+                                    $replyPage,
+                                    (int)$review['review_id'],
+                                    $openRepliesFor === (int)$review['review_id']
                                 );
 
                                 ?>
+
+                                <!-- Reply to the review itself (comment with no parent) -->
+
+                                <div class="review-reply">
+                                    <?= reply_box(
+                                        $replyPage,
+                                        (int)$review['review_id'],
+                                        null,
+                                        '<a class="reply-button reply-secondary" href="review.php?id='
+                                            . (int)$review['review_id'] . '">Open review</a>'
+                                    ) ?>
+                                </div>
 
                             </article>
 

@@ -3,6 +3,8 @@
 // without a tunnel. Flask runs on Artemis (see run_flask.sh) and only
 // listens on 127.0.0.1, so this file is the only way in.
 // app.php/login is passed to Flask as /login.
+// PHP pages call Flask's JSON API from the server with includes/flask.php
+// instead of going through this file.
 
 $configFile = __DIR__ . '/config.php';
 if (file_exists($configFile)) {
@@ -15,6 +17,42 @@ $path = $_SERVER['PATH_INFO'] ?? '';
 if ($path === '') {
     header('Location: ' . $prefix . '/');
     exit;
+}
+
+// Every Flask page now has a PHP version. Old links and bookmarks to a Flask
+// page (e.g. app.php/review/102) go to the PHP page instead. Anything else,
+// like /api/... and /static/..., is still passed to Flask below.
+$phpPages = [
+    '#^/$#' => 'index.php',
+    '#^/login$#' => 'login.php',
+    '#^/register$#' => 'register.php',
+    '#^/account$#' => 'account.php',
+    '#^/submit$#' => 'request_professor.php',
+    '#^/review/new$#' => 'professorpage.php',
+    '#^/review/(\d+)$#' => 'review.php?id=$1',
+    '#^/review/(\d+)/edit$#' => 'edit_review.php?id=$1',
+    '#^/review/(\d+)/delete$#' => 'delete_review.php?id=$1',
+    '#^/review/(\d+)/report$#' => 'report.php?review=$1',
+    '#^/review/(\d+)/comment/(\d+)/report$#' => 'report.php?review=$1&comment=$2',
+    '#^/admin$#' => 'admin.php',
+    '#^/admin/reports$#' => 'admin_reports.php',
+    '#^/admin/submissions$#' => 'admin_requests.php',
+    '#^/admin/submissions/(\d+)/approve$#' => 'admin_approve.php?id=$1',
+    '#^/admin/users$#' => 'admin_users.php',
+];
+if (in_array($_SERVER['REQUEST_METHOD'], ['GET', 'HEAD'], true)) {
+    foreach ($phpPages as $pattern => $page) {
+        if (preg_match($pattern, $path)) {
+            $siteDir = rtrim(str_replace('\\', '/', dirname($prefix)), '/') . '/';
+            $target = $siteDir . preg_replace($pattern, $page, $path);
+            $query = $_SERVER['QUERY_STRING'] ?? '';
+            if ($query !== '') {
+                $target .= (str_contains($target, '?') ? '&' : '?') . $query;
+            }
+            header('Location: ' . $target, true, 302);
+            exit;
+        }
+    }
 }
 $url = "http://127.0.0.1:$port" . $path;
 if (($_SERVER['QUERY_STRING'] ?? '') !== '') {
@@ -70,9 +108,17 @@ foreach ($responseHeaders as $line) {
     if (!in_array($name, $pass, true)) {
         continue;
     }
+    if ($name === 'set-cookie' && preg_match('/^Set-Cookie:\s*session=/i', $line)) {
+        // Older versions of this file limited the cookie to app.php. Delete
+        // that copy, or the browser keeps sending it ahead of the new one.
+        header('Set-Cookie: session=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=' . $prefix, false);
+    }
     if ($name === 'set-cookie') {
-        // keep the login cookie inside this site instead of all of artemis
-        $line = preg_replace('/;\s*Path=\/(?=;|$)/i', '; Path=' . $prefix, $line);
+        // Keep the login cookie inside this site instead of all of artemis.
+        // Use the folder app.php is in, not app.php itself, so the PHP pages
+        // get the same cookie and know who is logged in (see includes/flask.php).
+        $sitePath = rtrim(str_replace('\\', '/', dirname($prefix)), '/') . '/';
+        $line = preg_replace('/;\s*Path=\/(?=;|$)/i', '; Path=' . $sitePath, $line);
     }
     header($line, false);
 }

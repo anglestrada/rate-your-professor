@@ -132,7 +132,8 @@ class PhpProxyTests(unittest.TestCase):
         raise RuntimeError("PHP test server did not start.")
 
     def test_get_and_head_reach_a_healthy_backend(self):
-        for path in ("/login", "/static/style.css"):
+        # /login now redirects to login.php, so check an API route instead
+        for path in ("/api/me", "/static/style.css"):
             for method in ("GET", "HEAD"):
                 with self.subTest(method=method, path=path):
                     connection = HTTPConnection("127.0.0.1", self.port, timeout=5)

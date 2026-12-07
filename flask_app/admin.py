@@ -2,11 +2,14 @@ import csv
 import io
 from datetime import date
 
-from flask import Blueprint, Response, abort, render_template
+from flask import Blueprint, Response, abort, jsonify, render_template
 
+from .api import api_admin_required, json_rows
 from .auth import admin_required
 
 bp = Blueprint("admin", __name__)
+# JSON routes for php/admin.php, php/admin_statistics.php and php/admin_activity.php
+api = Blueprint("admin_api", __name__, url_prefix="/api")
 
 REPORTS = {
     "departments": {
@@ -78,9 +81,19 @@ def run_report(cur, name):
             "headers": report["headers"], "rows": rows}
 
 
-@bp.route("/admin")
-@admin_required
-def dashboard():
+def load_reports(names):
+    from .app import get_db
+
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        return [run_report(cur, name) for name in names]
+    finally:
+        cur.close()
+        conn.close()
+
+
+def load_counts():
     from .app import get_db
 
     conn = get_db()
@@ -99,58 +112,13 @@ def dashboard():
                 (SELECT COUNT(*) FROM deleted_content) AS deleted
             """
         )
-        counts = cur.fetchone()
-    finally:
-        cur.close()
-        conn.close()
-    return render_template("admin.html", counts=counts)
-
-
-@bp.route("/admin/statistics")
-@admin_required
-def statistics():
-    from .app import get_db
-
-    conn = get_db()
-    cur = conn.cursor()
-    try:
-        reports = [run_report(cur, name) for name in REPORTS]
-    finally:
-        cur.close()
-        conn.close()
-    return render_template("admin_statistics.html", reports=reports, today=date.today())
-
-
-@bp.route("/admin/statistics/<name>.csv")
-@admin_required
-def statistics_csv(name):
-    from .app import get_db
-
-    if name not in REPORTS:
-        abort(404)
-    conn = get_db()
-    cur = conn.cursor()
-    try:
-        report = run_report(cur, name)
+        return cur.fetchone()
     finally:
         cur.close()
         conn.close()
 
-    out = io.StringIO()
-    writer = csv.writer(out)
-    writer.writerow(report["headers"])
-    writer.writerows(report["rows"])
-    filename = f"ryp-{name}-{date.today().isoformat()}.csv"
-    return Response(
-        out.getvalue(),
-        mimetype="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
 
-
-@bp.route("/admin/activity")
-@admin_required
-def activity():
+def load_activity():
     from .app import get_db
 
     conn = get_db()
@@ -187,4 +155,62 @@ def activity():
     finally:
         cur.close()
         conn.close()
+    return changes, deleted
+
+
+@bp.route("/admin")
+@admin_required
+def dashboard():
+    return render_template("admin.html", counts=load_counts())
+
+
+@bp.route("/admin/statistics")
+@admin_required
+def statistics():
+    return render_template("admin_statistics.html", reports=load_reports(REPORTS),
+                           today=date.today())
+
+
+@bp.route("/admin/statistics/<name>.csv")
+@admin_required
+def statistics_csv(name):
+    if name not in REPORTS:
+        abort(404)
+    report = load_reports([name])[0]
+
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(report["headers"])
+    writer.writerows(report["rows"])
+    filename = f"ryp-{name}-{date.today().isoformat()}.csv"
+    return Response(
+        out.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@bp.route("/admin/activity")
+@admin_required
+def activity():
+    changes, deleted = load_activity()
     return render_template("admin_activity.html", changes=changes, deleted=deleted)
+
+
+@api.route("/admin/summary")
+@api_admin_required
+def api_summary():
+    return jsonify(counts=load_counts())
+
+
+@api.route("/admin/statistics")
+@api_admin_required
+def api_statistics():
+    return jsonify(reports=load_reports(REPORTS), today=date.today().isoformat())
+
+
+@api.route("/admin/activity")
+@api_admin_required
+def api_activity():
+    changes, deleted = load_activity()
+    return jsonify(changes=json_rows(changes), deleted=json_rows(deleted))

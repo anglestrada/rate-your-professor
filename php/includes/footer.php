@@ -1,7 +1,6 @@
 <footer>
     <div class="footer-inner">
         <a class="brand footer-brand" href="index.php" aria-label="CSUB Rate home">
-            <span class="brand-mark">R</span>
             <span class="brand-copy"><strong>CSUB Rate</strong><small>Your Professor</small></span>
         </a>
         <p>Built by students, for students at California State University, Bakersfield.</p>

@@ -9,9 +9,9 @@ from .api import bp as api_bp
 from .auth import bp as auth_bp
 from .review import bp as reviews_bp, api as reviews_api_bp
 from .submissions import bp as submissions_bp, api as submissions_api_bp
-from .users import bp as users_bp
+from .users import bp as users_bp, api as users_api_bp
 from .account import bp as account_bp, api as account_api_bp
-from .admin import bp as admin_bp
+from .admin import bp as admin_bp, api as admin_api_bp
 
 load_dotenv()
 
@@ -39,8 +39,11 @@ app.register_blueprint(api_bp)
 app.register_blueprint(reviews_api_bp)
 app.register_blueprint(submissions_api_bp)
 app.register_blueprint(account_api_bp)
+app.register_blueprint(admin_api_bp)
+app.register_blueprint(users_api_bp)
 
-# Flask's own HTML pages
+# Flask's own HTML pages. php/app.php sends visitors to the PHP version of
+# each one, so these only stay for the tests until they're removed.
 app.register_blueprint(auth_bp)
 app.register_blueprint(reviews_bp)
 app.register_blueprint(submissions_bp)

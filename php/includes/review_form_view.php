@@ -1,19 +1,34 @@
 <?php
-// The "Write a Review" form, included by professorpage.php?id=N&write=1.
+// The review form. Included by professorpage.php?id=N&write=1 (Write a
+// Review) and edit_review.php?id=N (Edit your review).
 // Uses $id, $professor, $reviewUser, $reviewValues, $reviewErrors,
-// $reviewChoices, $reviewToken and $teachingOptions from that page.
+// $reviewChoices, $reviewToken and $teachingOptions from that page, and
+// $reviewForm (optional) to change the heading, buttons and where it posts.
 $yesNo = ['' => 'Not specified', '1' => 'Yes', '0' => 'No'];
 $professorName = $professor['first_name'] . ' ' . $professor['last_name'];
+$reviewForm = ($reviewForm ?? []) + [
+    'kicker' => 'Share your experience',
+    'heading' => 'Review ' . $professorName,
+    'intro' => 'Pick the course and term you took, then answer a few questions.',
+    'action' => 'professorpage.php?id=' . (int)$id . '#write-review',
+    'submit' => 'Post Review',
+    'cancel' => 'professorpage.php?id=' . (int)$id,
+    'note' => null,
+];
 ?>
 <section class="content-card review-form-card" id="write-review">
     <div class="content-heading">
         <div>
-            <span class="section-kicker">Share your experience</span>
-            <h2>Review <?= htmlspecialchars($professorName) ?></h2>
-            <p>Pick the course and term you took, then answer a few questions.</p>
+            <span class="section-kicker"><?= htmlspecialchars($reviewForm['kicker']) ?></span>
+            <h2><?= htmlspecialchars($reviewForm['heading']) ?></h2>
+            <p><?= htmlspecialchars($reviewForm['intro']) ?></p>
         </div>
-        <a class="button button-secondary" href="professorpage.php?id=<?= (int)$id ?>">Cancel</a>
+        <a class="button button-secondary" href="<?= htmlspecialchars($reviewForm['cancel']) ?>">Cancel</a>
     </div>
+
+    <?php if ($reviewForm['note']): ?>
+        <p class="form-notice"><?= htmlspecialchars($reviewForm['note']) ?></p>
+    <?php endif; ?>
 
     <?php if ($reviewUser === null): ?>
         <p class="empty-state">
@@ -32,7 +47,7 @@ $professorName = $professor['first_name'] . ' ' . $professor['last_name'];
             <p class="form-error" role="alert"><?= htmlspecialchars($error) ?></p>
         <?php endforeach; ?>
 
-        <form method="POST" action="professorpage.php?id=<?= (int)$id ?>#write-review" class="stack-form review-form">
+        <form method="POST" action="<?= htmlspecialchars($reviewForm['action']) ?>" class="stack-form review-form">
             <input type="hidden" name="action" value="review">
             <input type="hidden" name="form_token" value="<?= htmlspecialchars($reviewToken) ?>">
 
@@ -129,7 +144,7 @@ $professorName = $professor['first_name'] . ' ' . $professor['last_name'];
                 </div>
             </fieldset>
 
-            <button type="submit" class="button button-primary">Post Review</button>
+            <button type="submit" class="button button-primary"><?= htmlspecialchars($reviewForm['submit']) ?></button>
         </form>
 
         <script>

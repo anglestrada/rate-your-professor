@@ -188,7 +188,9 @@ function require_login(?string $returnTo = null): array
 
 // For login and sign-up, before anyone is logged in. Uses a PHP session, so
 // call it before the page prints anything.
-function form_token(): string
+// PHP's own session, for form tokens and one-time messages. Call it before
+// the page prints anything.
+function start_php_session(): void
 {
     if (session_status() === PHP_SESSION_NONE) {
         session_set_cookie_params([
@@ -199,6 +201,11 @@ function form_token(): string
         ]);
         session_start();
     }
+}
+
+function form_token(): string
+{
+    start_php_session();
     if (empty($_SESSION['form_token'])) {
         $_SESSION['form_token'] = bin2hex(random_bytes(32));
     }
@@ -224,6 +231,65 @@ function login_token_valid(): bool
     $submitted = $_POST['login_token'] ?? '';
     return flask_session_cookie() !== null && is_string($submitted)
         && hash_equals(login_token(), $submitted);
+}
+
+// --- One-time messages -------------------------------------------------------
+// Set a message, redirect, and the next page shows it once
+// (e.g. "Your review was updated.").
+
+function flash_message(string $message, string $type = 'notice'): void
+{
+    start_php_session();
+    $_SESSION['flash'][] = ['type' => $type === 'error' ? 'error' : 'notice', 'text' => $message];
+}
+
+// Messages waiting for this page. Call before the page prints anything.
+function take_flash_messages(): array
+{
+    // No PHP session yet means no messages; don't start one just to check
+    if (session_status() === PHP_SESSION_NONE && !isset($_COOKIE[session_name()])) {
+        return [];
+    }
+    start_php_session();
+    $messages = $_SESSION['flash'] ?? [];
+    unset($_SESSION['flash']);
+    return $messages;
+}
+
+// HTML for take_flash_messages() results
+function flash_html(array $messages): string
+{
+    $html = '';
+    foreach ($messages as $message) {
+        $class = $message['type'] === 'error' ? 'form-error' : 'form-notice';
+        $role = $message['type'] === 'error' ? ' role="alert"' : '';
+        $html .= '<p class="' . $class . '"' . $role . '>' . htmlspecialchars($message['text']) . '</p>';
+    }
+    return $html;
+}
+
+// --- Admins ------------------------------------------------------------------
+
+// Logged-out visitors go to login; logged-in non-admins get a 403 page.
+// Flask's /api/admin routes check this again on every call.
+function require_admin(?string $returnTo = null): array
+{
+    $user = require_login($returnTo);
+    if ($user['user_type'] !== 'admin') {
+        http_response_code(403);
+        $title = 'Admins only';
+        include __DIR__ . '/message_page.php';
+        exit;
+    }
+    return $user;
+}
+
+// Show a full error page and stop, e.g. for a review that doesn't exist.
+function show_message_page(int $status, string $title, string $message): void
+{
+    http_response_code($status);
+    include __DIR__ . '/message_page.php';
+    exit;
 }
 
 // --- Redirects -------------------------------------------------------------

@@ -918,3 +918,80 @@ a.department-directory-card:hover .card-title { color: var(--blue2); }
 .reply-form .button { align-self: flex-end; margin-top: 8px; min-height: 36px; }
 .review-comment:target,
 .review-card:target { box-shadow: 0 0 0 3px rgba(242, 185, 11, .55); }
+
+/* Reply/Report/Open review row: links on the left of Reply, form below when open */
+.reply-actions { flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.reply-box { width: auto; flex: 0 0 auto; }
+.reply-box[open] { flex-basis: 100%; }
+.reply-secondary { color: var(--muted); }
+.reply-danger { color: #9b1c1c; border-color: #f5c2c2; }
+.reply-danger:hover { border-color: #9b1c1c; background: #fdecec; }
+.button-danger { background: #b42318; color: white; }
+.button-danger:hover { background: #8a1a12; }
+.danger-link { margin: -10px 0 40px; color: var(--muted); font-size: 14px; }
+.danger-link a { color: #9b1c1c; font-weight: 700; }
+
+/* Review page (review.php) */
+.review-page .review-detail { margin-bottom: 28px; }
+.review-detail .review-author a { color: var(--blue); font-weight: 700; text-decoration: none; }
+.review-meta-two { grid-template-columns: repeat(2, 1fr); }
+.review-tags { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 22px 18px; }
+.tag-static { cursor: default; background: #eef4fc; border-color: #cfdcee; color: var(--blue); font-size: 13px; }
+.review-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 22px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.review-action-links { display: flex; gap: 8px; flex-wrap: wrap; }
+.review-detail > .form-error { margin: 0 22px 16px; }
+.comments-section { margin-bottom: 60px; }
+.comments-section > .reply-list { padding-top: 6px; }
+.comment-date { font-size: 12px; margin-left: 4px; }
+.comment-footer { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.comment-footer .reply-actions { margin-top: 0; flex: 1 1 auto; }
+.add-comment { margin-top: 14px; }
+.add-comment .reply-actions { justify-content: flex-start; }
+.add-comment .reply-box > summary { margin-left: 0; }
+
+/* Upvote / score / downvote */
+.vote-controls { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
+.vote-button { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid #bfc9d6; border-radius: 50%; background: var(--white); color: var(--muted); font-size: 12px; line-height: 1; text-decoration: none; cursor: pointer; }
+.vote-button:hover { border-color: var(--blue); color: var(--blue); }
+.vote-button.is-selected { background: var(--blue); border-color: var(--blue); color: white; }
+.vote-score { min-width: 26px; text-align: center; font-weight: 800; color: var(--ink); }
+
+/* Quoted review or comment on report.php, delete_review.php and admin pages */
+.quoted-content { margin: 12px 0 16px; padding: 12px 16px; border-left: 3px solid var(--gold); background: var(--soft); border-radius: 0 8px 8px 0; color: var(--ink); line-height: 1.6; }
+
+/* Admin pages */
+.admin-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 24px; border-bottom: 1px solid var(--line); }
+.admin-tabs a { padding: 10px 14px; color: var(--muted); font-weight: 700; font-size: 14px; text-decoration: none; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.admin-tabs a:hover { color: var(--blue); }
+.admin-tabs a.active { color: var(--blue); border-bottom-color: var(--gold); }
+.admin-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 60px; }
+.admin-card { display: flex; flex-direction: column; gap: 6px; padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--white); color: inherit; text-decoration: none; transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
+a.admin-card:hover { transform: translateY(-2px); border-color: var(--blue); box-shadow: 0 8px 24px rgba(0, 0, 0, .07); }
+.admin-card strong { font: 800 34px "Manrope"; color: var(--navy); }
+.admin-card small { color: var(--muted); }
+.admin-card a { color: var(--blue); font-weight: 700; text-decoration: none; }
+.admin-list { display: flex; flex-direction: column; gap: 16px; margin-bottom: 60px; }
+.admin-item h2 { font-size: 18px; margin-bottom: 6px; color: var(--navy); }
+.admin-item p + p { margin-top: 6px; }
+.admin-item-grid { display: grid; grid-template-columns: 1fr 1.3fr; gap: 24px; }
+.admin-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.admin-table-wrap { overflow-x: auto; margin-bottom: 60px; border: 1px solid var(--line); border-radius: 12px; }
+.admin-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.admin-table th { text-align: left; padding: 12px 14px; background: var(--soft); color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.admin-table td { padding: 12px 14px; border-top: 1px solid var(--line); vertical-align: middle; }
+.admin-row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.inline-form { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0; }
+.inline-form input,
+.inline-form select,
+.admin-filter input,
+.admin-filter select { min-height: 40px; padding: 0 10px; border: 1px solid #bfc9d6; border-radius: 7px; background: var(--white); }
+.inline-form .button { min-height: 40px; }
+.admin-filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.admin-filter input { min-width: 240px; }
+.admin-form-card { margin: 0 auto 60px; }
+.status-active, .status-visible { color: #1f6b3a; font-weight: 700; }
+.status-suspended, .status-hidden { color: #8a6100; font-weight: 700; }
+.status-banned, .status-removed { color: #9b1c1c; font-weight: 700; }
+@media (max-width: 700px) {
+    .admin-item-grid { grid-template-columns: 1fr; }
+}

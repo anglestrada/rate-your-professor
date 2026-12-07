@@ -9,10 +9,12 @@
 // Needs includes/flask.php.
 
 // Send a submitted reply to Flask and redirect to it on success.
-// Returns the reply's state so the form can be shown again with its error.
-function submit_reply_form(int $profId, array $reviewIdsOnPage): array
+// $pageUrl is the page the form is on, e.g. professorpage.php?id=4 or
+// review.php?id=12. Returns the reply's state so the form can be shown
+// again with its error.
+function submit_reply_form(string $pageUrl, array $reviewIdsOnPage): array
 {
-    require_login('professorpage.php?id=' . $profId);
+    require_login($pageUrl);
 
     $reviewId = filter_input(INPUT_POST, 'review_id', FILTER_VALIDATE_INT);
     $parentId = filter_input(INPUT_POST, 'parent_comment_id', FILTER_VALIDATE_INT);
@@ -39,13 +41,13 @@ function submit_reply_form(int $profId, array $reviewIdsOnPage): array
     ]);
     if ($result['status'] === 201) {
         $commentId = (int)($result['data']['comment_id'] ?? 0);
-        header('Location: professorpage.php?id=' . $profId
+        header('Location: ' . $pageUrl
             . '&replied=' . $commentId . '&review=' . $state['review_id']
             . '#comment-' . $commentId, true, 303);
         exit;
     }
     if (flask_needs_login($result)) {
-        header('Location: login.php?next=' . urlencode('professorpage.php?id=' . $profId), true, 303);
+        header('Location: login.php?next=' . urlencode($pageUrl), true, 303);
         exit;
     }
     $state['errors'] = api_errors($result, "We couldn't post your reply. Please try again.");
@@ -53,12 +55,14 @@ function submit_reply_form(int $profId, array $reviewIdsOnPage): array
 }
 
 // The Reply button and its form, for a review ($parentId null) or a comment.
-// $page holds prof_id, user, token and reply (the state from submit_reply_form()).
-function reply_box(array $page, int $reviewId, ?int $parentId): string
+// $page holds url (the page the form is on), user, token and reply (the
+// state from submit_reply_form()). $extra is more HTML for the same row,
+// like the Report link.
+function reply_box(array $page, int $reviewId, ?int $parentId, string $extra = ''): string
 {
     if ($page['user'] === null) {
-        $login = 'login.php?next=' . urlencode('professorpage.php?id=' . $page['prof_id']);
-        return '<div class="reply-actions"><a class="reply-button" href="'
+        $login = 'login.php?next=' . urlencode($page['url']);
+        return '<div class="reply-actions">' . $extra . '<a class="reply-button" href="'
             . htmlspecialchars($login) . '">Reply</a></div>';
     }
 
@@ -71,7 +75,7 @@ function reply_box(array $page, int $reviewId, ?int $parentId): string
 
     $html = '<details class="reply-box"' . ($isThis ? ' open' : '') . '>';
     $html .= '<summary class="reply-button">Reply</summary>';
-    $html .= '<form method="POST" action="professorpage.php?id=' . (int)$page['prof_id']
+    $html .= '<form method="POST" action="' . htmlspecialchars($page['url'])
         . '#' . $target . '" class="stack-form reply-form">';
     $html .= '<input type="hidden" name="action" value="reply">';
     $html .= '<input type="hidden" name="form_token" value="' . htmlspecialchars($page['token']) . '">';
@@ -90,5 +94,5 @@ function reply_box(array $page, int $reviewId, ?int $parentId): string
         . ($isThis ? htmlspecialchars($reply['body']) : '') . '</textarea>';
     $html .= '<button type="submit" class="button button-primary">Post Reply</button>';
     $html .= '</form></details>';
-    return '<div class="reply-actions">' . $html . '</div>';
+    return '<div class="reply-actions">' . $extra . $html . '</div>';
 }

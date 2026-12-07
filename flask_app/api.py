@@ -28,6 +28,18 @@ def api_login_required(view):
     return wrapped
 
 
+def api_admin_required(view):
+    """Like auth.admin_required, but answers with JSON: 401 logged out, 403 not admin."""
+    @functools.wraps(view)
+    def wrapped(*args, **kwargs):
+        if "user_id" not in session:
+            return jsonify(error="Please log in first."), 401
+        if session.get("user_type") != "admin":
+            return jsonify(error="Only admins can do that."), 403
+        return view(*args, **kwargs)
+    return wrapped
+
+
 def json_rows(rows):
     """Database rows as JSON-ready dicts, with dates as ISO 8601 text."""
     return [

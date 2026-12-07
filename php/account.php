@@ -83,8 +83,10 @@ function account_excerpt(string $text): string
                                     Rating: <?= (int)$review['rating'] ?>/5 · Difficulty: <?= (int)$review['difficulty'] ?>/5
                                     · <?= htmlspecialchars(account_date($review['created_at'])) ?>
                                     <?php if ($review['status'] === 'visible'): ?>
-                                        · <a href="app.php/review/<?= (int)$review['review_id'] ?>">Comments, edit or delete</a>
+                                        · <a href="review.php?id=<?= (int)$review['review_id'] ?>">Open review</a>
                                     <?php endif; ?>
+                                    · <a href="edit_review.php?id=<?= (int)$review['review_id'] ?>">Edit</a>
+                                    · <a href="delete_review.php?id=<?= (int)$review['review_id'] ?>">Delete</a>
                                 </p>
                                 <p><?= htmlspecialchars(account_excerpt($review['body'])) ?></p>
                             </li>
@@ -105,7 +107,9 @@ function account_excerpt(string $text): string
                             <li>
                                 <p>
                                     On a review of
-                                    <a class="card-title" href="professorpage.php?id=<?= (int)$comment['prof_id'] ?>">
+                                    <a class="card-title" href="<?= $comment['review_status'] === 'visible'
+                                        ? 'review.php?id=' . (int)$comment['review_id']
+                                        : 'professorpage.php?id=' . (int)$comment['prof_id'] ?>">
                                         <?= htmlspecialchars($comment['first_name'] . ' ' . $comment['last_name']) ?></a>
                                     · <?= htmlspecialchars(account_date($comment['created_at'])) ?>
                                     <?php if ($comment['status'] !== 'visible'): ?>

@@ -37,6 +37,28 @@ function submit_review_form(int $profId, array $teachingOptions): array
     $returnTo = 'professorpage.php?id=' . $profId . '&write=1';
     require_login($returnTo);
 
+    [$values, $errors, $payload] = collect_review_answers($teachingOptions);
+    if ($errors) {
+        return [$values, $errors];
+    }
+
+    $result = flask_api('POST', '/reviews', $payload);
+    if ($result['status'] === 201) {
+        header('Location: professorpage.php?id=' . $profId . '&posted=1#reviews', true, 303);
+        exit;
+    }
+    if (flask_needs_login($result)) {
+        header('Location: login.php?next=' . urlencode($returnTo), true, 303);
+        exit;
+    }
+    return [$values, api_errors($result, "We couldn't save your review. Please try again.")];
+}
+
+// Read the review form's answers from $_POST.
+// Returns [answers to show again, errors, data for Flask].
+// Shared by Write a Review (professorpage.php) and edit_review.php.
+function collect_review_answers(array $teachingOptions): array
+{
     $values = review_form_defaults();
     foreach (['course_id', 'teaching_id', 'body', 'rating', 'difficulty', 'grade',
               'attendance', 'textbook', 'would_retake'] as $field) {
@@ -49,7 +71,7 @@ function submit_review_form(int $profId, array $teachingOptions): array
         : [];
 
     if (!form_token_valid()) {
-        return [$values, ['Your form expired. Please try again.']];
+        return [$values, ['Your form expired. Please try again.'], null];
     }
 
     // The term list holds teaching IDs, so the course and term pick out one
@@ -61,10 +83,10 @@ function submit_review_form(int $profId, array $teachingOptions): array
         }
     }
     if ($teaching === null || (string)$teaching['course_id'] !== $values['course_id']) {
-        return [$values, ['Choose a course, then the term you took it.']];
+        return [$values, ['Choose a course, then the term you took it.'], null];
     }
 
-    $result = flask_api('POST', '/reviews', [
+    return [$values, [], [
         'teaching_id' => (int)$teaching['teaching_id'],
         'body' => $values['body'],
         'rating' => $values['rating'],
@@ -74,31 +96,25 @@ function submit_review_form(int $profId, array $teachingOptions): array
         'textbook' => $values['textbook'],
         'would_retake' => $values['would_retake'],
         'tags' => $values['tags'],
-    ]);
-    if ($result['status'] === 201) {
-        header('Location: professorpage.php?id=' . $profId . '&posted=1#reviews', true, 303);
-        exit;
-    }
-    if (flask_needs_login($result)) {
-        header('Location: login.php?next=' . urlencode($returnTo), true, 303);
-        exit;
-    }
-    return [$values, api_errors($result, "We couldn't save your review. Please try again.")];
+    ]];
 }
 
 // Grades and tags for the form, from Flask.
 // Tags are the ones already ticked plus the most used, REVIEW_STARTER_TAGS
 // of them. The search box on the form finds the rest.
-function review_form_choices(array $selectedTags): array
+function review_form_choices(array $selectedTags, ?array $grades = null): array
 {
     $choices = ['grades' => [], 'tags' => [], 'errors' => []];
 
-    $options = flask_api('GET', '/reviews/options');
-    if ($options['status'] !== 200) {
-        $choices['errors'] = api_errors($options);
-        return $choices;
+    if ($grades === null) {
+        $options = flask_api('GET', '/reviews/options');
+        if ($options['status'] !== 200) {
+            $choices['errors'] = api_errors($options);
+            return $choices;
+        }
+        $grades = $options['data']['grades'] ?? [];
     }
-    $choices['grades'] = $options['data']['grades'] ?? [];
+    $choices['grades'] = $grades;
 
     $tags = [];
     if ($selectedTags) {

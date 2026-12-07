@@ -306,6 +306,9 @@ try {
  */
 $reviewPosted = false;
 
+// One-time messages, like "Your review was deleted." from delete_review.php
+$flash = take_flash_messages();
+
 if (!$showDirectory) {
 
     $reviewPosted = isset($_GET['posted']);
@@ -322,7 +325,7 @@ if (!$showDirectory) {
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (($_POST['action'] ?? 'review') === 'reply') {
-            $replyState = submit_reply_form($id, $reviewIdsOnPage);
+            $replyState = submit_reply_form('professorpage.php?id=' . $id, $reviewIdsOnPage);
         } else {
             [$reviewValues, $reviewErrors] = submit_review_form($id, $teachingOptions);
         }
@@ -342,7 +345,7 @@ if (!$showDirectory) {
         ?? filter_input(INPUT_GET, 'review', FILTER_VALIDATE_INT);
 
     $replyPage = [
-        'prof_id' => $id,
+        'url' => 'professorpage.php?id=' . $id,
         'user' => $currentUser,
         'token' => $pageToken,
         'reply' => $replyState,
@@ -984,6 +987,8 @@ function displayReplies($commentsByParent, $parentId = 0, array $replyPage = [],
 
             <section class="reviews-section" id="reviews">
 
+                <?= flash_html($flash) ?>
+
                 <?php if ($reviewPosted): ?>
                     <p class="form-notice">Your review was posted.</p>
                 <?php endif; ?>
@@ -1231,7 +1236,9 @@ function displayReplies($commentsByParent, $parentId = 0, array $replyPage = [],
                                     <?= reply_box(
                                         $replyPage,
                                         (int)$review['review_id'],
-                                        null
+                                        null,
+                                        '<a class="reply-button reply-secondary" href="review.php?id='
+                                            . (int)$review['review_id'] . '">Open review</a>'
                                     ) ?>
                                 </div>
 

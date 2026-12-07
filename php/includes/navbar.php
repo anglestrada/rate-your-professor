@@ -7,12 +7,13 @@ $navUser = current_user();
 $navReturnTo = in_array($currentPage, ['login.php', 'register.php'], true)
     ? 'index.php' : this_page();
 ?>
-<?php ob_start(); // the same account links are shown in the mobile and desktop menus ?>
+<?php ob_start(); // the same account links are shown in the mobile and desktop menus 
+?>
 <?php if ($navUser): ?>
     <span class="nav-user">Hi, <?= htmlspecialchars($navUser['username']) ?></span>
     <a class="login-link" href="account.php">My Account</a>
     <?php if ($navUser['user_type'] === 'admin'): ?>
-        <a class="login-link" href="app.php/admin">Admin</a>
+        <a class="login-link" href="admin.php">Admin</a>
     <?php endif; ?>
     <form class="nav-logout" method="POST" action="logout.php">
         <input type="hidden" name="login_token" value="<?= htmlspecialchars(login_token()) ?>">
@@ -35,10 +36,10 @@ $navReturnTo = in_array($currentPage, ['login.php', 'register.php'], true)
 
         <nav class="nav-links" aria-label="Primary navigation">
             <a class="<?= $isHome ? 'active' : '' ?>" href="index.php">Home</a>
-            <a class="<? //= $currentPage === 'professorpage.php' ? 'active' : '' 
+            <a class="<?= $currentPage === 'professorpage.php' ? 'active' : ''
                         ?>" href="professorpage.php">Professors</a>
             <a class="<?= $currentPage === 'courses.php' ? 'active' : '' ?>" href="courses.php">Courses</a>
-            <a class="<? //= $currentPage === 'department.php' ? 'active' : '' 
+            <a class="<?= $currentPage === 'department.php' ? 'active' : ''
                         ?>" href="department.php">Departments</a>
             <a class="<?= $currentPage === 'request_professor.php' ? 'active' : '' ?>" href="request_professor.php">Request a Professor</a>
             <div class="mobile-auth">

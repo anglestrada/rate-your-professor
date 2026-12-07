@@ -37,7 +37,7 @@ START TRANSACTION;
 
 -- All five original departments.
 
-INSERT INTO `department` (`dept_id`, `code`, `name`)
+INSERT INTO `department` (`dept_id`, `code`, `dept_name`)
 SELECT mock_row.`dept_id`, mock_row.`code`, mock_row.`name`
 FROM (
     SELECT 1 AS `dept_id`, 'CMPS' AS `code`, 'Computer Science' AS `name`

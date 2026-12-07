@@ -16,7 +16,7 @@ CLASS_CODE = re.compile(r"^\s*([A-Za-z]+)\s*-?\s*([A-Za-z0-9]+)\s*$")
 
 
 def departments(cur):
-    cur.execute("SELECT dept_id, code, name FROM department ORDER BY code")
+    cur.execute("SELECT dept_id, code, dept_name AS name FROM department ORDER BY code")
     return cur.fetchall()
 
 

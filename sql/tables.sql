@@ -22,7 +22,7 @@ DROP TABLE IF EXISTS submission;
 CREATE TABLE department (
 	dept_id   INT UNSIGNED   NOT NULL   AUTO_INCREMENT,
 	code      VARCHAR(15)    NOT NULL,
-	name      VARCHAR(100)   NOT NULL,
+	dept_name VARCHAR(100)   NOT NULL,
 	PRIMARY KEY (dept_id),
 -- UNIQUE KEY ON 'code' to enforce NO DUPLICATES
 	UNIQUE KEY uq_department_code(code)

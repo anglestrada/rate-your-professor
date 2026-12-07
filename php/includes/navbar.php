@@ -1,11 +1,32 @@
 <?php
+require_once __DIR__ . '/flask.php';
+
 $currentPage = basename($_SERVER['PHP_SELF']);
 $isHome = $currentPage === 'index.php';
+$navUser = chk_user();
+$navIsAdmin = $navUser !== null && $navUser['user_type'] === 'admin';
+$navReturnTo = in_array($currentPage, ['login.php', 'register.php'], true)
+    ? 'index.php' : this_page();
 ?>
-<header class="navbar">
+<?php ob_start(); // the same account links are shown in the mobile and desktop menus 
+?>
+<?php if ($navUser): ?>
+    <span class="nav-user">Hi, <?= htmlspecialchars($navUser['username']) ?></span>
+    <a class="login-link" href="account.php">My Account</a>
+    <form class="nav-logout" method="POST" action="logout.php">
+        <input type="hidden" name="login_token" value="<?= htmlspecialchars(login_token()) ?>">
+        <input type="hidden" name="next" value="<?= htmlspecialchars($navReturnTo) ?>">
+        <button type="submit" class="button button-secondary">Log Out</button>
+    </form>
+<?php else: ?>
+    <a class="login-link" href="login.php?next=<?= urlencode($navReturnTo) ?>">Log In</a>
+    <a class="button button-primary" href="register.php">Sign Up</a>
+<?php endif; ?>
+<?php $navAccountLinks = ob_get_clean(); ?>
+<header class="navbar<?= $navIsAdmin ? ' has-admin-bar' : '' ?>">
     <div class="nav-inner">
         <a class="brand" href="index.php" aria-label="CSUB Rate home">
-            <span class="brand-mark">R</span>
+            <img class="brand-logo" src="images/roadrunner.png" alt="">
             <span class="brand-copy"><strong>CSUB Rate</strong><small>Your Professor</small></span>
         </a>
 
@@ -18,9 +39,9 @@ $isHome = $currentPage === 'index.php';
             <a class="<?= $currentPage === 'courses.php' ? 'active' : '' ?>" href="courses.php">Courses</a>
             <a class="<? //= $currentPage === 'department.php' ? 'active' : '' 
                         ?>" href="department.php">Departments</a>
+            <a class="<?= $currentPage === 'request_professor.php' ? 'active' : '' ?>" href="request_professor.php">Request a Professor</a>
             <div class="mobile-auth">
-                <a href="app.php/login">Log In</a>
-                <a class="button button-primary" href="app.php/register">Sign Up</a>
+                <?= $navAccountLinks ?>
             </div>
         </nav>
 
@@ -40,8 +61,7 @@ $isHome = $currentPage === 'index.php';
         <?php endif; ?>
 
         <div class="desktop-auth">
-            <a class="login-link" href="app.php/login">Log In</a>
-            <a class="button button-primary" href="app.php/register">Sign Up</a>
+            <?= $navAccountLinks ?>
         </div>
 
         <label class="nav-toggle-label" for="nav-toggle" aria-label="Toggle navigation">
@@ -50,4 +70,29 @@ $isHome = $currentPage === 'index.php';
             </svg>
         </label>
     </div>
+
+    <?php if ($navIsAdmin): ?>
+        <?php
+        // Admin menu, only for admins. Flask checks the role again on every
+        // admin request, so hiding these links isn't the only protection.
+        $adminTabs = [
+            'admin.php' => 'Dashboard',
+            'admin_requests.php' => 'Requests',
+            'admin_reports.php' => 'Moderation Queue',
+            'admin_users.php' => 'Users',
+            'admin_statistics.php' => 'Site Report',
+            'admin_activity.php' => 'Activity Log',
+        ];
+        $adminCurrent = $currentPage === 'admin_approve.php' ? 'admin_requests.php' : $currentPage;
+        ?>
+        <nav class="admin-bar" aria-label="Admin">
+            <div class="admin-bar-inner">
+                <span class="admin-bar-label">Admin</span>
+                <?php foreach ($adminTabs as $file => $label): ?>
+                    <a href="<?= $file ?>" class="<?= $adminCurrent === $file ? 'active' : '' ?>"
+                        <?= $adminCurrent === $file ? 'aria-current="page"' : '' ?>><?= $label ?></a>
+                <?php endforeach; ?>
+            </div>
+        </nav>
+    <?php endif; ?>
 </header>

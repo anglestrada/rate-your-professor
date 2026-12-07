@@ -63,3 +63,84 @@ SELECT d.prof_id,
 FROM dot  AS d
 JOIN norm AS na ON na.prof_id = d.prof_id
 JOIN norm AS nb ON nb.prof_id = d.other_prof_id;
+
+-- one row per professor: department, visible review count and averages
+CREATE OR REPLACE VIEW professor_rating_summary AS
+SELECT p.prof_id,
+       CONCAT(p.first_name, ' ', p.last_name) AS professor,
+       d.code AS dept,
+       COUNT(c.content_id) AS num_reviews,
+       ROUND(AVG(r.rating), 2) AS avg_rating,
+       ROUND(AVG(r.difficulty), 2) AS avg_difficulty,
+       ROUND(100 * AVG(r.would_retake), 0) AS pct_would_retake
+FROM professor p
+JOIN department d    ON d.dept_id = p.dept_id
+LEFT JOIN teaching t ON t.prof_id = p.prof_id
+LEFT JOIN (review r
+           JOIN content c ON c.content_id = r.review_id
+                         AND c.status = 'visible')
+       ON r.teaching_id = t.teaching_id
+GROUP BY p.prof_id, p.first_name, p.last_name, d.code;
+
+-- one row per visible review with everything a review card shows
+CREATE OR REPLACE VIEW visible_review_detail AS
+SELECT r.review_id,
+       t.prof_id,
+       CONCAT(p.first_name, ' ', p.last_name) AS professor,
+       CONCAT(co.subject, ' ', co.course_number) AS course,
+       CONCAT(te.season, ' ', te.term_year) AS term,
+       u.username AS author,
+       r.rating,
+       r.difficulty,
+       r.grade,
+       r.would_retake,
+       c.body,
+       c.created_at,
+       (SELECT COALESCE(SUM(v.value), 0)
+          FROM vote v WHERE v.content_id = c.content_id) AS net_votes,
+       (SELECT GROUP_CONCAT(tg.label ORDER BY tg.label SEPARATOR ', ')
+          FROM review_tag rt JOIN tag tg ON tg.tag_id = rt.tag_id
+         WHERE rt.review_id = r.review_id) AS tags
+FROM review r
+JOIN content c   ON c.content_id = r.review_id
+JOIN users u     ON u.user_id = c.user_id
+JOIN teaching t  ON t.teaching_id = r.teaching_id
+JOIN professor p ON p.prof_id = t.prof_id
+JOIN course co   ON co.course_id = t.course_id
+JOIN term te     ON te.term_id = t.term_id
+WHERE c.status = 'visible';
+
+-- one row per piece of content with unresolved reports
+CREATE OR REPLACE VIEW open_report_queue AS
+SELECT c.content_id,
+       c.content_type,
+       c.status,
+       u.username AS author,
+       c.body,
+       COUNT(rp.report_id) AS open_reports,
+       GROUP_CONCAT(DISTINCT rp.reason ORDER BY rp.reason SEPARATOR ', ') AS reasons,
+       MIN(rp.created_at) AS first_reported
+FROM report rp
+JOIN content c ON c.content_id = rp.content_id
+JOIN users u   ON u.user_id = c.user_id
+WHERE rp.resolved_at IS NULL
+GROUP BY c.content_id, c.content_type, c.status, u.username, c.body;
+
+-- one row per department: professors, visible review count and averages
+CREATE OR REPLACE VIEW v_department_rating AS
+SELECT d.dept_id,
+       d.code,
+       d.dept_name,
+       COUNT(DISTINCT p.prof_id) AS professors,
+       COUNT(c.content_id) AS num_reviews,
+       ROUND(AVG(r.rating), 2) AS avg_rating,
+       ROUND(AVG(r.difficulty), 2) AS avg_difficulty,
+       ROUND(100 * AVG(r.would_retake), 0) AS pct_would_retake
+FROM department d
+LEFT JOIN professor p ON p.dept_id = d.dept_id
+LEFT JOIN teaching t  ON t.prof_id = p.prof_id
+LEFT JOIN (review r
+           JOIN content c ON c.content_id = r.review_id
+                         AND c.status = 'visible')
+       ON r.teaching_id = t.teaching_id
+GROUP BY d.dept_id, d.code, d.dept_name;

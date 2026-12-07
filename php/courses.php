@@ -1,7 +1,14 @@
 <?php
 require_once 'config.php';
-//chk_user();
+require_once 'includes/flask.php';
+
+// Who is visiting (null if not logged in), checked with Flask's /api/me
+$currentUser = chk_user();
 $course_id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT) ?? -1;
+
+// Pagination for the course directory
+const COURSES_PER_PAGE = 20;
+$page = filter_input(INPUT_GET, 'page', FILTER_VALIDATE_INT) ?: 1;
 try {
     $dbh = get_pdo_connection();
     if ($course_id != -1) {
@@ -13,7 +20,23 @@ try {
             exit("Course not found");
         }
     } else {
-        $query = $dbh->prepare("SELECT c.title, c.course_number, c.dept_id, c.course_id, c.subject, d.dept_name FROM course AS c JOIN department AS d ON c.dept_id = d.dept_id ORDER BY c.course_number ASC");
+        /*
+         * Course directory, one page at a time: courses.php?page=N
+         * LIMIT is how many to show, OFFSET how many to skip first.
+         */
+        $countQuery = $dbh->prepare("SELECT COUNT(*) FROM course");
+        $countQuery->execute();
+        $totalCourses = (int)$countQuery->fetchColumn();
+        $totalPages = max(1, (int)ceil($totalCourses / COURSES_PER_PAGE));
+
+        // Out-of-range pages show the nearest real page
+        $page = min(max(1, $page), $totalPages);
+        $offset = ($page - 1) * COURSES_PER_PAGE;
+
+        $query = $dbh->prepare("SELECT c.title, c.course_number, c.dept_id, c.course_id, c.subject, d.dept_name FROM course AS c JOIN department AS d ON c.dept_id = d.dept_id ORDER BY c.course_number ASC, c.subject ASC, c.course_id ASC LIMIT ? OFFSET ?");
+        // Bound as integers: as text, MariaDB would reject LIMIT '20'
+        $query->bindValue(1, COURSES_PER_PAGE, PDO::PARAM_INT);
+        $query->bindValue(2, $offset, PDO::PARAM_INT);
         $query->execute();
         $courses = $query->fetchAll(PDO::FETCH_ASSOC);
     }
@@ -30,7 +53,7 @@ try {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= $course_id != -1 ? 'Course Details' : 'All Courses' ?></title>
-    <link rel="stylesheet" href="../styles/style.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(stylesheet_url()) ?>">
 </head>
 
 <body>
@@ -77,6 +100,48 @@ try {
                     <a class="course-card" href="courses.php?id=<?= urlencode($course['course_id']) ?>"><span class="course-icon">▤</span><span class="course-copy"><strong><?= htmlspecialchars($course['subject']) ?> <?= htmlspecialchars($course['course_number']) ?></strong><span><?= htmlspecialchars($course['title']) ?></span><small><?= htmlspecialchars($course['dept_name']) ?></small></span><span>›</span></a>
                 <?php endforeach; ?>
             </div>
+
+            <?php if ($totalPages > 1): ?>
+                <?php
+                // Page numbers near the current page, plus the first and last
+                $pageNumbers = array_unique(array_merge(
+                    [1],
+                    range(max(1, $page - 2), min($totalPages, $page + 2)),
+                    [$totalPages]
+                ));
+                ?>
+                <nav class="pagination" aria-label="Course pages">
+                    <p class="pagination-summary">
+                        Showing <?= $offset + 1 ?>–<?= $offset + count($courses) ?> of <?= $totalCourses ?> courses
+                    </p>
+                    <div class="pagination-links">
+                        <?php if ($page > 1): ?>
+                            <a class="page-link" href="courses.php?page=<?= $page - 1 ?>" rel="prev">‹ Previous</a>
+                        <?php else: ?>
+                            <span class="page-link is-disabled">‹ Previous</span>
+                        <?php endif; ?>
+
+                        <?php $previous = 0; ?>
+                        <?php foreach ($pageNumbers as $number): ?>
+                            <?php if ($number > $previous + 1): ?>
+                                <span class="page-gap">…</span>
+                            <?php endif; ?>
+                            <?php if ($number === $page): ?>
+                                <span class="page-link is-current" aria-current="page"><?= $number ?></span>
+                            <?php else: ?>
+                                <a class="page-link" href="courses.php?page=<?= $number ?>"><?= $number ?></a>
+                            <?php endif; ?>
+                            <?php $previous = $number; ?>
+                        <?php endforeach; ?>
+
+                        <?php if ($page < $totalPages): ?>
+                            <a class="page-link" href="courses.php?page=<?= $page + 1 ?>" rel="next">Next ›</a>
+                        <?php else: ?>
+                            <span class="page-link is-disabled">Next ›</span>
+                        <?php endif; ?>
+                    </div>
+                </nav>
+            <?php endif; ?>
         <?php endif; ?>
     </main>
     <?php include 'includes/footer.php'; ?>

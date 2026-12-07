@@ -1,6 +1,7 @@
 -- Triggers for csubryp. Safe to run again.
 
 DROP TRIGGER IF EXISTS trg_review_before_insert;
+DROP TRIGGER IF EXISTS trg_review_before_update;
 DROP TRIGGER IF EXISTS trg_comment_before_insert;
 DROP TRIGGER IF EXISTS trg_review_after_update;
 DROP TRIGGER IF EXISTS trg_content_after_delete;
@@ -14,6 +15,7 @@ FOR EACH ROW
 BEGIN
   DECLARE v_user INT UNSIGNED DEFAULT NULL;
   DECLARE v_type VARCHAR(10)  DEFAULT NULL;
+  DECLARE v_section INT UNSIGNED DEFAULT NULL;
 
   SELECT user_id, content_type INTO v_user, v_type
   FROM content WHERE content_id = NEW.review_id;
@@ -23,13 +25,42 @@ BEGIN
       SET MESSAGE_TEXT = 'review_id must point to content with content_type = review';
   END IF;
 
+  -- Serialize checks for the destination section and read the latest rows.
+  SELECT teaching_id INTO v_section FROM teaching
+    WHERE teaching_id = NEW.teaching_id FOR UPDATE;
+
   IF EXISTS (SELECT 1
              FROM review r
              JOIN content c ON c.content_id = r.review_id
              WHERE r.teaching_id = NEW.teaching_id
-               AND c.user_id = v_user) THEN
+               AND c.user_id = v_user LOCK IN SHARE MODE) THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'This user already reviewed this section';
+  END IF;
+END //
+
+CREATE TRIGGER trg_review_before_update
+BEFORE UPDATE ON review
+FOR EACH ROW
+BEGIN
+  DECLARE v_user INT UNSIGNED DEFAULT NULL;
+  DECLARE v_section INT UNSIGNED DEFAULT NULL;
+
+  -- Allow edits within the same section, including to older seeded reviews.
+  IF OLD.teaching_id <> NEW.teaching_id THEN
+    SELECT user_id INTO v_user FROM content WHERE content_id = NEW.review_id;
+    SELECT teaching_id INTO v_section FROM teaching
+      WHERE teaching_id = NEW.teaching_id FOR UPDATE;
+
+    IF EXISTS (SELECT 1
+               FROM review r
+               JOIN content c ON c.content_id = r.review_id
+               WHERE r.teaching_id = NEW.teaching_id
+                 AND c.user_id = v_user
+                 AND r.review_id <> OLD.review_id LOCK IN SHARE MODE) THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'This user already reviewed this section';
+    END IF;
   END IF;
 END //
 

@@ -307,6 +307,45 @@ class AdminReportTests(unittest.TestCase):
         self.assertEqual(response.get_json()["errors"],
                          ["You already reviewed this section. Edit your review instead."])
 
+    def test_review_edit_cannot_move_to_a_section_already_reviewed(self):
+        self.login(S2)
+        api_url = "/api/reviews/3"
+        edit_url = "/review/3/edit"
+        payload = {
+            "teaching_id": "1", "body": "Moving to my other section", "rating": "4",
+            "difficulty": "3", "would_retake": "1",
+        }
+        snapshot = (
+            "SELECT teaching_id, rating, difficulty, would_retake, body"
+            " FROM review JOIN content ON content_id = review_id WHERE review_id = 3"
+        )
+        before = self.query(snapshot)
+        self.query("INSERT INTO review_tag VALUES (3, 1)")
+        self.addCleanup(self.query, "DELETE FROM review_tag WHERE review_id = 3")
+        expected = "You already reviewed this section. Edit your review instead."
+
+        response = self.client.put(api_url, json=payload)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json()["errors"], [expected])
+        self.assertEqual(self.query(snapshot), before)
+
+        response = self.client.post(edit_url, data={**payload, "csrf_token": self.token(edit_url)})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(expected, response.get_data(as_text=True))
+        self.assertEqual(self.query(snapshot), before)
+        self.assertEqual(self.query("SELECT tag_id FROM review_tag WHERE review_id = 3"), [(1,)])
+
+    def test_review_edit_can_keep_or_move_to_an_unreviewed_section(self):
+        self.login(S2)
+        payload = {"body": "Hard exams", "rating": 2, "difficulty": 5, "would_retake": False}
+        self.addCleanup(self.query, "UPDATE review SET teaching_id = 2 WHERE review_id = 3")
+        for teaching_id in (2, 3):
+            with self.subTest(teaching_id=teaching_id):
+                response = self.client.put("/api/reviews/3", json={**payload, "teaching_id": teaching_id})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(self.query("SELECT teaching_id FROM review WHERE review_id = 3"),
+                                 [(teaching_id,)])
+
     def test_api_activity(self):
         self.query("UPDATE review SET difficulty = 5 WHERE review_id = 4")
         self.addCleanup(self.query, "UPDATE review SET difficulty = 3 WHERE review_id = 4")

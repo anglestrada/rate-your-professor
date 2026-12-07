@@ -265,6 +265,10 @@ cd ~/ryp/sql
 
 Don't use `csubryp.sql` for this. Its first line is `USE csubryp`.
 
+On a database that already has the Phase 4 tables, reload `sql/triggers.sql`
+to apply the one-review-per-section rule to edits. This replaces triggers and
+keeps existing reviews and history rows.
+
 ## Team rules
 
 - `main` is protected. Make a branch and open a pull request.

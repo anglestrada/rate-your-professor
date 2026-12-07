@@ -12,6 +12,9 @@ bp = Blueprint("reviews", __name__)
 # JSON routes for the PHP pages, at the bottom of this file
 api = Blueprint("reviews_api", __name__, url_prefix="/api")
 
+DUPLICATE_SECTION_SIGNAL = "This user already reviewed this section"
+DUPLICATE_SECTION_ERROR = "You already reviewed this section. Edit your review instead."
+
 GRADE_OPTIONS = (
     "A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-",
     "D+", "D", "D-", "F", "CR", "NC", "W", "IP",
@@ -159,8 +162,8 @@ def new_review():
                     try:
                         review_id = save_review(db, cur, session["user_id"], data)
                     except mariadb.Error as e:
-                        if "already reviewed this section" in str(e):
-                            errors = ["You already reviewed this section. Edit your review instead."]
+                        if e.sqlstate == "45000" and e.errmsg == DUPLICATE_SECTION_SIGNAL:
+                            errors = [DUPLICATE_SECTION_ERROR]
                             status = 400
                         else:
                             current_app.logger.exception("Failed to save a review")
@@ -281,10 +284,14 @@ def edit_review(review_id):
             else:
                 try:
                     update_review(db, cur, review_id, data)
-                except mariadb.Error:
-                    current_app.logger.exception("Failed to update a review")
-                    errors = ["We couldn't update your review. Please try again."]
-                    status = 500
+                except mariadb.Error as e:
+                    if e.sqlstate == "45000" and e.errmsg == DUPLICATE_SECTION_SIGNAL:
+                        errors = [DUPLICATE_SECTION_ERROR]
+                        status = 400
+                    else:
+                        current_app.logger.exception("Failed to update a review")
+                        errors = ["We couldn't update your review. Please try again."]
+                        status = 500
                 else:
                     session.pop("edit_review_csrf_token", None)
                     flash("Your review was updated.")
@@ -1032,8 +1039,8 @@ def api_new_review():
         try:
             review_id = save_review(db, cur, session["user_id"], review)
         except mariadb.Error as e:
-            if "already reviewed this section" in str(e):
-                return jsonify(errors=["You already reviewed this section. Edit your review instead."]), 400
+            if e.sqlstate == "45000" and e.errmsg == DUPLICATE_SECTION_SIGNAL:
+                return jsonify(errors=[DUPLICATE_SECTION_ERROR]), 400
             current_app.logger.exception("Failed to save a review from the API")
             return jsonify(errors=["We couldn't save your review. Please try again."]), 500
     finally:
@@ -1271,7 +1278,9 @@ def api_update_review(review_id):
             return jsonify(errors=errors), 400
         try:
             update_review(db, cur, review_id, cleaned)
-        except mariadb.Error:
+        except mariadb.Error as e:
+            if e.sqlstate == "45000" and e.errmsg == DUPLICATE_SECTION_SIGNAL:
+                return jsonify(errors=[DUPLICATE_SECTION_ERROR]), 400
             current_app.logger.exception("Failed to update a review from the API")
             return jsonify(errors=["We couldn't update your review. Please try again."]), 500
     finally:

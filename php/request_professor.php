@@ -12,6 +12,11 @@ require_login('request_professor.php');
 
 $token = form_token();
 $values = ['submission_type' => 'professor', 'prof_name' => '', 'class_code' => '', 'dept' => ''];
+// request_professor.php?type=course (e.g. from the "No courses listed" popup)
+// starts with "A course" chosen
+if (($_GET['type'] ?? '') === 'course') {
+    $values['submission_type'] = 'course';
+}
 $errors = [];
 
 $options = flask_api('GET', '/submissions/options');

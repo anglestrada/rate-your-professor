@@ -37,10 +37,34 @@ $reviewForm = ($reviewForm ?? []) + [
         </p>
 
     <?php elseif (empty($teachingOptions)): ?>
+        <!-- A popup so it can't be missed. It's written open, so it still shows
+             without JavaScript; the script turns it into a modal popup. -->
+        <dialog class="notice-dialog" id="no-courses-dialog" open
+            aria-labelledby="no-courses-title" aria-describedby="no-courses-text">
+            <h2 id="no-courses-title">No courses listed yet</h2>
+            <p id="no-courses-text">
+                <?= htmlspecialchars($professorName) ?> doesn't have any courses on the site yet,
+                so there's nothing to review. Request the course you took and an admin will add it.
+            </p>
+            <div class="notice-dialog-actions">
+                <a class="button button-primary" href="request_professor.php?type=course">Request a Course</a>
+                <button type="button" class="button button-secondary" data-close-dialog>Not Now</button>
+            </div>
+        </dialog>
         <p class="empty-state">
-            No courses are listed for this professor yet, so there's nothing to review.
-            <a href="request_professor.php">Request a course</a>
+            No courses are listed for this professor yet.
+            <a href="request_professor.php?type=course">Request a course</a>
         </p>
+        <script>
+            (function () {
+                const dialog = document.getElementById("no-courses-dialog");
+                if (typeof dialog.showModal === "function") {
+                    dialog.close();
+                    dialog.showModal();  // dims the page and keeps focus in the popup
+                }
+                dialog.querySelector("[data-close-dialog]").addEventListener("click", () => dialog.close());
+            })();
+        </script>
 
     <?php else: ?>
         <?php foreach (array_merge($reviewChoices['errors'], $reviewErrors) as $error): ?>

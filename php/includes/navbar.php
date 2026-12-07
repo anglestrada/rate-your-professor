@@ -1,9 +1,4 @@
 <?php
-<<<<<<< HEAD
-$currentPage = basename($_SERVER['PHP_SELF']);
-$isHome = $currentPage === 'index.php';
-?>
-=======
 require_once __DIR__ . '/flask.php';
 
 $currentPage = basename($_SERVER['PHP_SELF']);
@@ -29,7 +24,6 @@ $navReturnTo = in_array($currentPage, ['login.php', 'register.php'], true)
     <a class="button button-primary" href="register.php">Sign Up</a>
 <?php endif; ?>
 <?php $navAccountLinks = ob_get_clean(); ?>
->>>>>>> local-updated
 <header class="navbar">
     <div class="nav-inner">
         <a class="brand" href="index.php" aria-label="CSUB Rate home">
@@ -46,15 +40,9 @@ $navReturnTo = in_array($currentPage, ['login.php', 'register.php'], true)
             <a class="<?= $currentPage === 'courses.php' ? 'active' : '' ?>" href="courses.php">Courses</a>
             <a class="<? //= $currentPage === 'department.php' ? 'active' : '' 
                         ?>" href="department.php">Departments</a>
-<<<<<<< HEAD
-            <div class="mobile-auth">
-                <a href="app.php/login">Log In</a>
-                <a class="button button-primary" href="app.php/register">Sign Up</a>
-=======
             <a class="<?= $currentPage === 'request_professor.php' ? 'active' : '' ?>" href="request_professor.php">Request a Professor</a>
             <div class="mobile-auth">
                 <?= $navAccountLinks ?>
->>>>>>> local-updated
             </div>
         </nav>
 
@@ -74,12 +62,7 @@ $navReturnTo = in_array($currentPage, ['login.php', 'register.php'], true)
         <?php endif; ?>
 
         <div class="desktop-auth">
-<<<<<<< HEAD
-            <a class="login-link" href="app.php/login">Log In</a>
-            <a class="button button-primary" href="app.php/register">Sign Up</a>
-=======
             <?= $navAccountLinks ?>
->>>>>>> local-updated
         </div>
 
         <label class="nav-toggle-label" for="nav-toggle" aria-label="Toggle navigation">
@@ -88,8 +71,4 @@ $navReturnTo = in_array($currentPage, ['login.php', 'register.php'], true)
             </svg>
         </label>
     </div>
-<<<<<<< HEAD
 </header>
-=======
-</header>
->>>>>>> local-updated

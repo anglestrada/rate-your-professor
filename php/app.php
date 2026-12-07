@@ -3,11 +3,8 @@
 // without a tunnel. Flask runs on Artemis (see run_flask.sh) and only
 // listens on 127.0.0.1, so this file is the only way in.
 // app.php/login is passed to Flask as /login.
-<<<<<<< HEAD
-=======
 // PHP pages call Flask's JSON API from the server with includes/flask.php
 // instead of going through this file.
->>>>>>> local-updated
 
 $configFile = __DIR__ . '/config.php';
 if (file_exists($configFile)) {
@@ -75,11 +72,6 @@ foreach ($responseHeaders as $line) {
     if (!in_array($name, $pass, true)) {
         continue;
     }
-<<<<<<< HEAD
-    if ($name === 'set-cookie') {
-        // keep the login cookie inside this site instead of all of artemis
-        $line = preg_replace('/;\s*Path=\/(?=;|$)/i', '; Path=' . $prefix, $line);
-=======
     if ($name === 'set-cookie' && preg_match('/^Set-Cookie:\s*session=/i', $line)) {
         // Older versions of this file limited the cookie to app.php. Delete
         // that copy, or the browser keeps sending it ahead of the new one.
@@ -91,7 +83,6 @@ foreach ($responseHeaders as $line) {
         // get the same cookie and know who is logged in (see includes/flask.php).
         $sitePath = rtrim(str_replace('\\', '/', dirname($prefix)), '/') . '/';
         $line = preg_replace('/;\s*Path=\/(?=;|$)/i', '; Path=' . $sitePath, $line);
->>>>>>> local-updated
     }
     header($line, false);
 }

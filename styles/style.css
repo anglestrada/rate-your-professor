@@ -1025,6 +1025,12 @@ a.page-link:hover { border-color: var(--blue); background: #f7faff; }
 .directory-restart { margin-bottom: 14px; }
 .directory-restart a { color: var(--blue); font-weight: 700; text-decoration: none; }
 
+/* Keep the logged-in navbar on one line */
+.nav-inner { gap: 18px; }
+.nav-links { gap: 18px; }
+.nav-links > a, .login-link, .nav-user, .nav-logout .button { white-space: nowrap; }
+.nav-search { flex: 0 1 170px; min-width: 110px; width: auto; }
+
 /* Site report and activity log (admin_statistics.php, admin_activity.php) */
 .report-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
 .report-tools input { min-height: 44px; min-width: 240px; padding: 0 12px; border: 1px solid #bfc9d6; border-radius: 7px; }

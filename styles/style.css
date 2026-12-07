@@ -1025,11 +1025,30 @@ a.page-link:hover { border-color: var(--blue); background: #f7faff; }
 .directory-restart { margin-bottom: 14px; }
 .directory-restart a { color: var(--blue); font-weight: 700; text-decoration: none; }
 
+/* Hint under a form field, e.g. the CSUB email rule on register.php */
+.field-hint { color: var(--muted); font-size: 13px; }
+
+/* "No courses listed yet" popup on Write a Review (includes/review_form_view.php) */
+.notice-dialog { max-width: 460px; width: calc(100% - 32px); padding: 28px; border: 0; border-radius: 14px; box-shadow: 0 24px 60px rgba(7, 31, 69, .28); color: var(--ink); }
+.notice-dialog::backdrop { background: rgba(7, 31, 69, .55); }
+.notice-dialog h2 { color: var(--navy); margin-bottom: 10px; }
+.notice-dialog p { color: var(--muted); line-height: 1.6; }
+.notice-dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+/* Without JavaScript the popup shows in the page instead */
+.review-form-card dialog.notice-dialog[open]:not(:modal) { position: static; margin: 0 0 16px; box-shadow: none; border: 1px solid var(--line); }
+
 /* Keep the logged-in navbar on one line */
-.nav-inner { gap: 18px; }
-.nav-links { gap: 18px; }
+.nav-inner { gap: 16px; }
+.nav-links { gap: 16px; }
 .nav-links > a, .login-link, .nav-user, .nav-logout .button { white-space: nowrap; }
-.nav-search { flex: 0 1 170px; min-width: 110px; width: auto; }
+.nav-user { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.nav-search { flex: 0 1 230px; min-width: 150px; width: auto; }
+.search-box-compact .search-button { width: auto; min-width: 0; padding: 0 12px; font-size: 12px; }
+@media (max-width: 1180px) { .nav-search { display: none; } .nav-search + .desktop-auth { margin-left: auto; } }
+
+/* Header logo */
+.brand-logo { height: 38px; width: auto; display: block; }
+.brand-copy small { font-size: 11px; text-transform: none; letter-spacing: 0; font-weight: 600; margin-top: 3px; }
 
 /* Site report and activity log (admin_statistics.php, admin_activity.php) */
 .report-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }

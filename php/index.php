@@ -94,11 +94,8 @@ try {
                         </form>
                         <div class="quick-links"><span>Try:</span><button type="button">Jay Manibo</button><span>or</span><button type="button">CMPS 2010</button></div>
                     </div>
-                    <div class="hero-art" aria-hidden="true">
-                        <div class="sun"></div> <!-- <div class="campus-card"><div class="campus-stars"><span>★★★★★</span><strong>4.8</strong></div><p>Built for Roadrunners.</p><small>Find your next professor.</small></div> -->
-                        <div class="arch"><span></span><span></span><span></span></div>
-                        <div class="tree tree-one"></div>
-                        <div class="tree tree-two"></div>
+                    <div class="hero-art">
+                        <img src="images/roadrunner.png" alt="CSUB Roadrunners logo">
                     </div>
                 </div>
             </section>

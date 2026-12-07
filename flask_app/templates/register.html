@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+
+{% block title %}Register{% endblock %}
+
+{% block content %}
+  <h1>Create an account</h1>
+
+  {% if error %}
+    <p class="error">{{ error }}</p>
+  {% endif %}
+
+  <form method="post">
+    <p>
+      <label for="username">Username</label><br>
+      <input id="username" name="username" maxlength="30" required
+             value="{{ request.form.get('username', '') }}">
+    </p>
+
+    <p>
+      <label for="email">Email</label><br>
+      <input id="email" name="email" type="email" required
+             value="{{ request.form.get('email', '') }}">
+    </p>
+
+    <p>
+      <label for="password">Password</label><br>
+      <input id="password" name="password" type="password" minlength="12" required>
+    </p>
+
+    <p>
+      <label for="confirm_password">Confirm password</label><br>
+      <input id="confirm_password" name="confirm_password" type="password" required>
+    </p>
+
+    <ul id="pw-rules">
+      <li data-rule="length">At least 12 characters</li>
+      <li data-rule="upper">An uppercase letter</li>
+      <li data-rule="digit">A number</li>
+      <li data-rule="special">A special character</li>
+      <li data-rule="match">Passwords match</li>
+    </ul>
+
+    <p>
+      <label for="class_year">Class year (optional)</label><br>
+      <select id="class_year" name="class_year">
+        <option value="">Prefer not to say</option>
+        {% for year in class_years %}
+          <option value="{{ year }}"
+            {% if request.form.get('class_year') == year %}selected{% endif %}>{{ year }}</option>
+        {% endfor %}
+      </select>
+    </p>
+
+    <button type="submit">Register</button>
+  </form>
+
+  <p>Already have an account? <a href="{{ url_for('auth.login') }}">Log in</a></p>
+
+  <style>
+    #pw-rules li { color: #a33; }
+    #pw-rules li::before { content: "✗ "; }
+    #pw-rules li.ok { color: #2a7a2a; }
+    #pw-rules li.ok::before { content: "✓ "; }
+  </style>
+
+  <script>
+    const pw = document.getElementById("password");
+    const confirmPw = document.getElementById("confirm_password");
+
+    // Same rules as register() in auth.py. Change both together.
+    const rules = {
+      length:  p => p.length >= 12,
+      upper:   p => /[A-Z]/.test(p),
+      digit:   p => /[0-9]/.test(p),
+      special: p => /[!-\/:-@\[-`{-~]/.test(p),  // same characters as Python's string.punctuation
+      match:   p => p !== "" && p === confirmPw.value,
+    };
+
+    function update() {
+      for (const li of document.querySelectorAll("#pw-rules li")) {
+        li.classList.toggle("ok", rules[li.dataset.rule](pw.value));
+      }
+    }
+
+    pw.addEventListener("input", update);
+    confirmPw.addEventListener("input", update);
+  </script>
+{% endblock %}

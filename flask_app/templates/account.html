@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block title %}My account{% endblock %}
+
+{% block content %}
+  <h1>{{ user.username }}</h1>
+  <p>{{ user.email }}{% if user.class_year %} &middot; {{ user.class_year }}{% endif %}
+     &middot; Joined {{ user.created_at.strftime("%b %d, %Y") }}</p>
+
+  <h2>My reviews ({{ reviews | length }})</h2>
+  {% if reviews %}
+    <ul>
+      {% for r in reviews %}
+        <li>
+          <p>
+            {% if r.status == 'visible' %}
+              <a href="{{ url_for('reviews.review_page', review_id=r.review_id) }}">{{ r.first_name }} {{ r.last_name }}</a>
+            {% else %}
+              {{ r.first_name }} {{ r.last_name }} <em>({{ r.status }} by a moderator)</em>
+            {% endif %}
+            &middot; {{ r.subject }} {{ r.course_number }} &middot; {{ r.season }} {{ r.term_year }}
+          </p>
+          <p>Rating: {{ r.rating }}/5 &middot; Difficulty: {{ r.difficulty }}/5
+             &middot; {{ r.created_at.strftime("%b %d, %Y") }}</p>
+          <p>{{ r.body | truncate(200) }}</p>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>You haven't written any reviews yet.</p>
+  {% endif %}
+
+  <h2>My comments ({{ comments | length }})</h2>
+  {% if comments %}
+    <ul>
+      {% for c in comments %}
+        <li>
+          <p>
+            On a review of
+            {% if c.review_status == 'visible' %}
+              <a href="{{ url_for('reviews.review_page', review_id=c.review_id) }}">{{ c.first_name }} {{ c.last_name }}</a>
+            {% else %}
+              {{ c.first_name }} {{ c.last_name }}
+            {% endif %}
+            &middot; {{ c.created_at.strftime("%b %d, %Y") }}
+            {% if c.status != 'visible' %}<em>({{ c.status }} by a moderator)</em>{% endif %}
+          </p>
+          <p>{{ c.body | truncate(200) }}</p>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>You haven't commented on any reviews yet.</p>
+  {% endif %}
+
+  <h2>My requests ({{ requests | length }})</h2>
+  {% if requests %}
+    <ul>
+      {% for s in requests %}
+        <li>
+          {{ s.submitted_prof_name or s.submitted_class_code }} ({{ s.submission_type }})
+          &middot; {{ s.created_at.strftime("%b %d, %Y") }} &middot; {{ s.status }}
+          {% if s.status == 'rejected' %}: {{ s.reject_reason }}{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>No requests. <a href="{{ url_for('submissions.submit') }}">Request a professor or course</a></p>
+  {% endif %}
+{% endblock %}

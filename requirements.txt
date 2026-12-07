@@ -1,0 +1,6 @@
+flask
+mariadb
+python-dotenv
+bcrypt
+email-validator
+better-profanity

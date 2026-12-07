@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}Admin{% endblock %}
+
+{% block content %}
+  <h1>Admin</h1>
+
+  <ul>
+    <li>
+      <a href="{{ url_for('submissions.admin_list') }}">Requests</a>
+      <p>{{ counts.requests }} pending</p>
+    </li>
+    <li>
+      <a href="{{ url_for('reviews.admin_reports') }}">Moderation queue</a>
+      <p>{{ counts.reports }} open</p>
+    </li>
+    <li>
+      <a href="{{ url_for('users.admin_users') }}">Users</a>
+      <p>
+        {{ counts.users }} total,
+        <a href="{{ url_for('users.admin_users', status='suspended') }}">{{ counts.suspended }} suspended</a>,
+        <a href="{{ url_for('users.admin_users', status='banned') }}">{{ counts.banned }} banned</a>
+      </p>
+    </li>
+  </ul>
+{% endblock %}

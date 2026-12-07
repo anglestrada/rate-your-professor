@@ -78,7 +78,17 @@ $token = form_token();
                         <?php foreach ($pending as $sub): ?>
                             <tr>
                                 <td><?= htmlspecialchars(ucfirst($sub['submission_type'])) ?></td>
-                                <td><strong><?= htmlspecialchars($sub['submitted_prof_name'] ?? $sub['submitted_class_code'] ?? '') ?></strong></td>
+                                <td>
+                                    <strong><?= htmlspecialchars($sub['submitted_prof_name'] ?? $sub['submitted_class_code'] ?? '') ?></strong>
+                                    <?php if (!empty($sub['submitted_prof_id'])): ?>
+                                        <small class="request-detail">
+                                            for <a href="professorpage.php?id=<?= (int)$sub['submitted_prof_id'] ?>"><?= htmlspecialchars($sub['prof_first_name'] . ' ' . $sub['prof_last_name']) ?></a>
+                                            <?php if (!empty($sub['terms'])): ?>
+                                                · <?= htmlspecialchars($sub['terms']) ?>
+                                            <?php endif; ?>
+                                        </small>
+                                    <?php endif; ?>
+                                </td>
                                 <td><?= htmlspecialchars($sub['submitted_dept'] ?? '—') ?></td>
                                 <td><?= htmlspecialchars($sub['username']) ?></td>
                                 <td><?= htmlspecialchars(date('M d, Y', strtotime($sub['created_at']))) ?></td>

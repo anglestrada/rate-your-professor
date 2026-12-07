@@ -1037,6 +1037,7 @@ a.page-link:hover { border-color: var(--blue); background: #f7faff; }
 /* Without JavaScript the popup shows in the page instead */
 .review-form-card dialog.notice-dialog[open]:not(:modal) { position: static; margin: 0 0 16px; box-shadow: none; border: 1px solid var(--line); }
 
+<<<<<<< HEAD
 /* Keep the logged-in navbar on one line */
 .nav-inner { gap: 16px; }
 .nav-links { gap: 16px; }
@@ -1071,3 +1072,19 @@ a.page-link:hover { border-color: var(--blue); background: #f7faff; }
     .report-section h2 { page-break-after: avoid; }
     .admin-table tr { page-break-inside: avoid; }
 }
+=======
+/* Course request with semesters: popup form, tags, admin details */
+.notice-dialog-form { margin-top: 16px; }
+.notice-dialog-form .notice-dialog-actions { margin-top: 14px; }
+.semester-picker { display: flex; flex-direction: column; gap: 6px; }
+.semester-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.semester-chips:empty { display: none; }
+.semester-chip { gap: 4px; padding: 4px 6px 4px 12px; border-color: var(--blue); background: #eef4fc; color: var(--blue); font-size: 13px; cursor: default; }
+.semester-chip button { border: 0; background: none; color: inherit; font-size: 16px; line-height: 1; padding: 0 4px; cursor: pointer; }
+.semester-error { margin: 0; }
+.request-detail { display: block; color: var(--muted); margin-top: 3px; }
+.request-detail a { color: var(--blue); font-weight: 700; text-decoration: none; }
+.approval-plan { margin-bottom: 16px; padding: 12px 16px; border-left: 3px solid var(--gold); background: var(--soft); border-radius: 0 8px 8px 0; font-size: 14px; }
+.approval-plan p + p { margin-top: 4px; }
+.approval-outcome { color: var(--navy); font-weight: 600; }
+>>>>>>> aa9dbb5 (Added course request for professors, giving them terms taught etc.)

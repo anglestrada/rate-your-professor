@@ -37,24 +37,151 @@ $reviewForm = ($reviewForm ?? []) + [
         </p>
 
     <?php elseif (empty($teachingOptions)): ?>
-        <!-- A popup so it can't be missed. It's written open, so it still shows
-             without JavaScript; the script turns it into a modal popup. -->
+        <?php
+        // "No courses listed yet" popup with the course request form and the
+        // Semesters taught box, all in this file. It's written open, so it
+        // still shows without JavaScript; the script makes it a modal popup.
+        // Flask (parse_terms() in flask_app/submissions.py) makes the final
+        // check on the semesters.
+        $popupToken = $pageToken ?? $reviewToken ?? '';  // made before the page printed
+        $requestUrl = 'request_professor.php?type=course&prof=' . (int)$id;
+        ?>
         <dialog class="notice-dialog" id="no-courses-dialog" open
             aria-labelledby="no-courses-title" aria-describedby="no-courses-text">
             <h2 id="no-courses-title">No courses listed yet</h2>
             <p id="no-courses-text">
                 <?= htmlspecialchars($professorName) ?> doesn't have any courses on the site yet,
-                so there's nothing to review. Request the course you took and an admin will add it.
+                so there's nothing to review. Tell us the course you took and when they taught it,
+                and an admin will add it.
             </p>
-            <div class="notice-dialog-actions">
-                <a class="button button-primary" href="request_professor.php?type=course">Request a Course</a>
-                <button type="button" class="button button-secondary" data-close-dialog>Not Now</button>
-            </div>
+            <form method="POST" action="<?= htmlspecialchars($requestUrl) ?>" class="stack-form notice-dialog-form">
+                <input type="hidden" name="form_token" value="<?= htmlspecialchars($popupToken) ?>">
+                <input type="hidden" name="submission_type" value="course">
+                <input type="hidden" name="prof_id" value="<?= (int)$id ?>">
+
+                <label for="popup-class-code">Course code</label>
+                <input id="popup-class-code" name="class_code" maxlength="20" required placeholder="CMPS 3420">
+
+                <!-- Semesters taught: type "fall 2025" and press Enter or a comma.
+                     Without JavaScript it's a plain box: "Fall 2025, Spring 2026". -->
+                <div class="semester-picker" data-semester-picker>
+                    <label for="popup-terms">Semesters taught</label>
+                    <input id="popup-terms" name="terms" class="semester-text" maxlength="400" autocomplete="off"
+                        required placeholder="Fall 2025, Spring 2026" aria-describedby="popup-terms-hint">
+                    <small id="popup-terms-hint" class="field-hint">Add every semester they taught it, like
+                        <em>Fall 2025</em>. Press Enter or type a comma after each one.</small>
+                    <p class="form-error semester-error" role="alert" hidden></p>
+                </div>
+
+                <div class="notice-dialog-actions">
+                    <button type="submit" class="button button-primary">Request Course</button>
+                    <button type="button" class="button button-secondary" data-close-dialog>Not Now</button>
+                </div>
+            </form>
         </dialog>
         <p class="empty-state">
             No courses are listed for this professor yet.
-            <a href="request_professor.php?type=course">Request a course</a>
+            <a href="<?= htmlspecialchars($requestUrl) ?>">Request a course</a>
         </p>
+        <script>
+        (function () {
+            const SEASONS = ["Spring", "Summer", "Fall", "Winter"];  // same spelling as the term.season ENUM
+            const PATTERN = /^\s*(?:([A-Za-z]+)\s*[-\/,]?\s*(\d{4})|(\d{4})\s*[-\/,]?\s*([A-Za-z]+))\s*$/;
+
+            // "fAll 2025" -> "Fall 2025"; throws a message for anything else.
+            // Same rules as parse_terms() in flask_app/submissions.py.
+            function normalize(text) {
+                const match = PATTERN.exec(text);
+                if (!match) throw text.trim() + " isn't a semester. Use a season and year, like Fall 2025.";
+                const word = (match[1] || match[4]).toUpperCase();
+                const year = Number(match[2] || match[3]);
+                const season = SEASONS.find(s => s.toUpperCase() === word);
+                if (!season) throw text.trim() + " isn't a semester. The season must be Spring, Summer, Fall or Winter.";
+                if (year < 1970 || year > 2100) throw text.trim() + " has a year outside 1970 to 2100.";
+                return season + " " + year;
+            }
+
+            document.querySelectorAll("[data-semester-picker]").forEach(function (picker) {
+                const field = picker.querySelector(".semester-text");
+                const error = picker.querySelector(".semester-error");
+                const required = field.required;
+                const terms = [];
+
+                // The real field becomes hidden and holds the list; a new box takes the typing
+                const hidden = document.createElement("input");
+                hidden.type = "hidden";
+                hidden.name = field.name;
+                field.removeAttribute("name");
+                field.required = false;
+                picker.append(hidden);
+
+                const chips = document.createElement("div");
+                chips.className = "semester-chips";
+                field.before(chips);
+
+                function sync() {
+                    hidden.value = terms.join(", ");
+                    chips.replaceChildren(...terms.map(function (term, i) {
+                        const chip = document.createElement("span");
+                        chip.className = "tag-chip semester-chip";
+                        chip.textContent = term;
+                        const remove = document.createElement("button");
+                        remove.type = "button";
+                        remove.textContent = "×";
+                        remove.setAttribute("aria-label", "Remove " + term);
+                        remove.addEventListener("click", function () { terms.splice(i, 1); sync(); field.focus(); });
+                        chip.append(remove);
+                        return chip;
+                    }));
+                    field.setCustomValidity(required && terms.length === 0 ? "Add at least one semester." : "");
+                }
+
+                // Returns false if something typed couldn't be added
+                function addTyped() {
+                    const parts = field.value.split(/[,;\n]+/).map(p => p.trim()).filter(Boolean);
+                    const left = [];
+                    let message = "";
+                    for (const part of parts) {
+                        try {
+                            const term = normalize(part);
+                            if (!terms.includes(term)) terms.push(term);
+                        } catch (problem) {
+                            left.push(part);
+                            message = message || problem;
+                        }
+                    }
+                    field.value = left.join(", ");
+                    error.textContent = message;
+                    error.hidden = message === "";
+                    sync();
+                    return message === "";
+                }
+
+                field.addEventListener("keydown", function (event) {
+                    if (event.key === "Enter" || event.key === ",") {
+                        event.preventDefault();
+                        addTyped();
+                    } else if (event.key === "Backspace" && field.value === "" && terms.length) {
+                        terms.pop();
+                        sync();
+                    }
+                });
+                field.addEventListener("blur", addTyped);
+                picker.closest("form").addEventListener("submit", function (event) {
+                    if (!addTyped() || (required && terms.length === 0)) {
+                        event.preventDefault();
+                        if (!error.textContent) {
+                            error.textContent = "Add at least one semester.";
+                            error.hidden = false;
+                        }
+                        field.focus();
+                    }
+                });
+
+                addTyped();  // turn anything already filled in into tags
+            });
+        })();
+        </script>
         <script>
             (function () {
                 const dialog = document.getElementById("no-courses-dialog");

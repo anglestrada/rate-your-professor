@@ -36,6 +36,9 @@ $departments = $result['data']['departments'] ?? [];
 $values = $result['data']['values'] + ['first_name' => '', 'last_name' => '', 'title' => '',
                                         'subject' => '', 'course_number' => '', 'dept_id' => null];
 $isProfessor = $sub['submission_type'] === 'professor';
+// For a course request that names a professor: who, which semesters, and
+// whether the course exists / the professor already teaches it
+$plan = $result['data']['plan'] ?? null;
 $error = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -93,6 +96,22 @@ $requested = $sub['submitted_prof_name'] ?? $sub['submitted_class_code'] ?? '';
 
             <?php if ($error !== null): ?>
                 <p class="form-error" role="alert"><?= htmlspecialchars($error) ?></p>
+            <?php endif; ?>
+
+            <?php if ($plan): ?>
+                <div class="approval-plan">
+                    <p><strong>Professor:</strong> <?= htmlspecialchars($plan['professor']) ?></p>
+                    <p><strong>Semesters taught:</strong> <?= htmlspecialchars(implode(', ', $plan['terms']) ?: 'None given') ?></p>
+                    <p class="approval-outcome">
+                        <?php if ($plan['already_teaches']): ?>
+                            <?= htmlspecialchars($plan['professor']) ?> already teaches this course, so approving changes nothing.
+                        <?php elseif ($plan['course_exists']): ?>
+                            This course already exists. Approving links it to <?= htmlspecialchars($plan['professor']) ?> for these semesters.
+                        <?php else: ?>
+                            Approving adds the course and links it to <?= htmlspecialchars($plan['professor']) ?> for these semesters.
+                        <?php endif; ?>
+                    </p>
+                </div>
             <?php endif; ?>
 
             <form method="POST" action="<?= htmlspecialchars($pageUrl) ?>" class="stack-form">

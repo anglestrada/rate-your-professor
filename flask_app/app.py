@@ -10,6 +10,7 @@ from .review import bp as reviews_bp
 from .submissions import bp as submissions_bp
 from .users import bp as users_bp
 from .account import bp as account_bp
+from .admin import bp as admin_bp
 
 load_dotenv()
 
@@ -34,6 +35,7 @@ app.register_blueprint(reviews_bp)
 app.register_blueprint(submissions_bp)
 app.register_blueprint(users_bp)
 app.register_blueprint(account_bp)
+app.register_blueprint(admin_bp)
 
 
 @app.context_processor

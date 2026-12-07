@@ -345,7 +345,7 @@ class ReviewPageTests(unittest.TestCase):
         }, follow_redirects=True)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.request.path, "/admin/reports")
-        self.assertEqual(Links(response.get_data(as_text=True)).links["Moderation queue"], "/admin/reports")
+        self.assertEqual(Links(response.get_data(as_text=True)).links["Admin"], "/admin")
 
     def test_admin_reports_refuses_non_admin_users(self):
         for user_type in (None, "user"):
@@ -359,9 +359,9 @@ class ReviewPageTests(unittest.TestCase):
                     response = self.client.get("/admin/reports")
                 self.assertEqual(response.status_code, 403)
                 self.assertEqual(get_db.call_count, 1)  # only the account status check
-                self.assertNotIn("Moderation queue", self.client.get("/review/1").get_data(as_text=True))
+                self.assertNotIn('href="/admin"', self.client.get("/review/1").get_data(as_text=True))
         self.client.get("/logout")
-        self.assertNotIn("Moderation queue", self.client.get("/review/1").get_data(as_text=True))
+        self.assertNotIn('href="/admin"', self.client.get("/review/1").get_data(as_text=True))
 
     def test_admin_reports_lists_review_comment_and_reply_with_report_details(self):
         self.prepare_report_queue()

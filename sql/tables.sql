@@ -14,6 +14,7 @@ DROP TABLE IF EXISTS vote;
 DROP TABLE IF EXISTS tag;
 DROP TABLE IF EXISTS review_tag;
 DROP TABLE IF EXISTS report;
+DROP TABLE IF EXISTS submission_term;
 DROP TABLE IF EXISTS submission;
 DROP TABLE IF EXISTS review_history;
 DROP TABLE IF EXISTS deleted_content;
@@ -205,12 +206,16 @@ CREATE TABLE submission (
     submitted_prof_name   VARCHAR(100) NULL,
     submitted_dept        VARCHAR(10)  NULL,
     submitted_class_code  VARCHAR(20)  NULL,
+    -- course requests from a professor's page: who taught it
+    submitted_prof_id     INT UNSIGNED NULL,
     status                ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
     reject_reason         VARCHAR(255) NULL,
     created_at            DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     reviewed_at           DATETIME     NULL,
     PRIMARY KEY (submission_id),
     CONSTRAINT fk_submission_user FOREIGN KEY (user_id) REFERENCES users (user_id),
+    CONSTRAINT fk_submission_prof FOREIGN KEY (submitted_prof_id)
+        REFERENCES professor (prof_id) ON DELETE SET NULL,
     CONSTRAINT chk_submission_fields CHECK (
         (submission_type = 'professor' AND submitted_prof_name  IS NOT NULL) OR
         (submission_type = 'course'    AND submitted_class_code IS NOT NULL)),
@@ -220,6 +225,17 @@ CREATE TABLE submission (
         status = 'pending' OR reviewed_at IS NOT NULL)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Semesters the student says the professor taught the requested course.
+-- Approving the request turns each one into a teaching row.
+CREATE TABLE submission_term (
+    submission_id  INT UNSIGNED NOT NULL,
+    season         ENUM('Spring','Summer','Fall','Winter') NOT NULL,
+    term_year      SMALLINT UNSIGNED NOT NULL,
+    PRIMARY KEY (submission_id, season, term_year),
+    CONSTRAINT fk_submission_term FOREIGN KEY (submission_id)
+        REFERENCES submission (submission_id) ON DELETE CASCADE,
+    CONSTRAINT chk_submission_term_year CHECK (term_year BETWEEN 1970 AND 2100)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ==========================
 -- Filled in by the triggers in triggers.sql

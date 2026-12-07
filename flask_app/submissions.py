@@ -17,6 +17,48 @@ TYPES = ["professor", "course"]
 # CMPS 3420, cmps3420, CMPS-3420
 CLASS_CODE = re.compile(r"^\s*([A-Za-z]+)\s*-?\s*([A-Za-z0-9]+)\s*$")
 
+# Same values and spelling as the term.season ENUM
+SEASONS = ("Spring", "Summer", "Fall", "Winter")
+# "fall 2025", "FALL2025", "Fall-2025", "2025 fall"
+TERM_TEXT = re.compile(r"^\s*(?:([A-Za-z]+)\s*[-/,]?\s*(\d{4})|(\d{4})\s*[-/,]?\s*([A-Za-z]+))\s*$")
+MAX_TERMS = 20
+
+
+def parse_terms(entries):
+    """Turn what the student typed into (season, year) pairs.
+
+    Any capitalization works: "fAll 2025" becomes ("Fall", 2025), matching
+    the term.season ENUM. Returns (terms, None) with duplicates removed, or
+    (None, error) naming the first entry that isn't a real semester.
+    """
+    if not isinstance(entries, list) or not all(isinstance(e, str) for e in entries):
+        return None, "Enter the semesters as a list, like Fall 2025."
+    by_upper = {season.upper(): season for season in SEASONS}
+    terms = []
+    for entry in entries:
+        if not entry.strip():
+            continue
+        match = TERM_TEXT.match(entry)
+        if match is None:
+            return None, f"\"{entry.strip()}\" isn't a semester. Use a season and year, like Fall 2025."
+        word = (match.group(1) or match.group(4)).upper()
+        year = int(match.group(2) or match.group(3))
+        if word not in by_upper:
+            return None, (f"\"{entry.strip()}\" isn't a semester. "
+                          "The season must be Spring, Summer, Fall or Winter.")
+        if not 1970 <= year <= 2100:  # same limits as term's chk_term_year
+            return None, f"\"{entry.strip()}\" has a year outside 1970 to 2100."
+        term = (by_upper[word], year)
+        if term not in terms:
+            terms.append(term)
+    if len(terms) > MAX_TERMS:
+        return None, f"Add at most {MAX_TERMS} semesters."
+    return terms, None
+
+
+def term_label(term):
+    return f"{term[0]} {term[1]}"
+
 
 def departments(cur):
     cur.execute("SELECT dept_id, code, dept_name AS name FROM department ORDER BY code")
@@ -52,20 +94,45 @@ def submission_error(kind, prof_name, class_code, dept, dept_codes):
     return None
 
 
-def save_submission(conn, cur, user_id, kind, prof_name, class_code, dept):
-    """Save a checked request. Only the field for its type is kept."""
+def save_submission(conn, cur, user_id, kind, prof_name, class_code, dept,
+                    prof_id=None, terms=()):
+    """Save a checked request. Only the field for its type is kept.
+
+    A course request can name the professor (prof_id) and the semesters
+    they taught it (terms); those are saved together with the request.
+    """
     if kind == "professor":
         class_code = None
+        prof_id, terms = None, ()
     else:
         prof_name = None
-    cur.execute(
-        "INSERT INTO submission"
-        " (user_id, submission_type, submitted_prof_name, submitted_dept, submitted_class_code)"
-        " VALUES (?, ?, ?, ?, ?)",
-        (user_id, kind, prof_name, dept, class_code),
-    )
-    conn.commit()
-    return cur.lastrowid
+    try:
+        if prof_id is None:
+            cur.execute(
+                "INSERT INTO submission"
+                " (user_id, submission_type, submitted_prof_name, submitted_dept, submitted_class_code)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (user_id, kind, prof_name, dept, class_code),
+            )
+        else:
+            cur.execute(
+                "INSERT INTO submission"
+                " (user_id, submission_type, submitted_prof_name, submitted_dept,"
+                " submitted_class_code, submitted_prof_id)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (user_id, kind, prof_name, dept, class_code, prof_id),
+            )
+        submission_id = cur.lastrowid
+        for season, year in terms:
+            cur.execute(
+                "INSERT INTO submission_term (submission_id, season, term_year) VALUES (?, ?, ?)",
+                (submission_id, season, year),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return submission_id
 
 
 @bp.route("/submit", methods=["GET", "POST"])
@@ -135,6 +202,18 @@ def api_submit():
     class_code = text("class_code")
     dept = text("dept") or None
 
+    # Optional for a course: which professor taught it, and when
+    prof_id, terms = None, []
+    if kind == "course" and data.get("prof_id") not in (None, ""):
+        prof_id = api_number(data.get("prof_id"))
+        if prof_id is None:
+            return jsonify(error="That professor doesn't exist."), 400
+        terms, error = parse_terms(data.get("terms", []))
+        if error is not None:
+            return jsonify(error=error), 400
+        if not terms:
+            return jsonify(error="Add at least one semester this professor taught the course."), 400
+
     conn = get_db()
     cur = conn.cursor(dictionary=True)
     try:
@@ -142,8 +221,13 @@ def api_submit():
                                  {d["code"] for d in departments(cur)})
         if error is not None:
             return jsonify(error=error), 400
+        if prof_id is not None:
+            cur.execute("SELECT prof_id FROM professor WHERE prof_id = ?", (prof_id,))
+            if cur.fetchone() is None:
+                return jsonify(error="That professor doesn't exist."), 400
         submission_id = save_submission(conn, cur, session["user_id"],
-                                        kind, prof_name, class_code, dept)
+                                        kind, prof_name, class_code, dept,
+                                        prof_id=prof_id, terms=terms)
     finally:
         cur.close()
         conn.close()
@@ -171,9 +255,17 @@ def load_pending_list(cur):
         """
         SELECT s.submission_id, s.submission_type, s.submitted_prof_name,
                s.submitted_dept, s.submitted_class_code, s.created_at,
-               u.username
+               u.username, s.submitted_prof_id,
+               p.first_name AS prof_first_name, p.last_name AS prof_last_name,
+               (SELECT GROUP_CONCAT(CONCAT(st.season, ' ', st.term_year)
+                                    ORDER BY st.term_year,
+                                             FIELD(st.season, 'Spring', 'Summer', 'Fall', 'Winter')
+                                    SEPARATOR ', ')
+                FROM submission_term AS st
+                WHERE st.submission_id = s.submission_id) AS terms
         FROM submission AS s
         JOIN users AS u ON u.user_id = s.user_id
+        LEFT JOIN professor AS p ON p.prof_id = s.submitted_prof_id
         WHERE s.status = 'pending'
         ORDER BY s.created_at, s.submission_id
         """
@@ -182,8 +274,63 @@ def load_pending_list(cur):
 
 
 def get_submission(cur, submission_id):
-    cur.execute("SELECT * FROM submission WHERE submission_id = ?", (submission_id,))
+    """The request, plus its professor's name and semesters for a course request."""
+    cur.execute(
+        """
+        SELECT s.*, p.first_name AS prof_first_name, p.last_name AS prof_last_name,
+               p.dept_id AS prof_dept_id
+        FROM submission AS s
+        LEFT JOIN professor AS p ON p.prof_id = s.submitted_prof_id
+        WHERE s.submission_id = ?
+        """,
+        (submission_id,),
+    )
+    sub = cur.fetchone()
+    if sub is None:
+        return None
+    sub["terms"] = []
+    if sub.get("submitted_prof_id") is not None:
+        cur.execute(
+            """
+            SELECT season, term_year FROM submission_term
+            WHERE submission_id = ?
+            ORDER BY term_year, FIELD(season, 'Spring', 'Summer', 'Fall', 'Winter')
+            """,
+            (submission_id,),
+        )
+        sub["terms"] = [(row["season"], row["term_year"]) for row in cur.fetchall()]
+    return sub
+
+
+def find_course(cur, subject, course_number, lock=False):
+    """The course with this code (uq_course_code), or None."""
+    query = "SELECT course_id, dept_id, title FROM course WHERE subject = ? AND course_number = ?"
+    if lock:
+        query += " FOR UPDATE"
+    cur.execute(query, (subject, course_number))
     return cur.fetchone()
+
+
+def professor_teaches(cur, prof_id, course_id):
+    cur.execute(
+        "SELECT 1 AS found FROM teaching WHERE prof_id = ? AND course_id = ? LIMIT 1",
+        (prof_id, course_id),
+    )
+    return cur.fetchone() is not None
+
+
+def approval_plan(cur, sub, subject, course_number):
+    """What approving a course request for a professor will do, for the admin page."""
+    if sub["submission_type"] != "course" or sub.get("submitted_prof_id") is None:
+        return None
+    course = find_course(cur, subject, course_number) if subject and course_number else None
+    teaches = course is not None and professor_teaches(cur, sub["submitted_prof_id"], course["course_id"])
+    return {
+        "professor": f"{sub['prof_first_name']} {sub['prof_last_name']}",
+        "terms": [term_label(t) for t in sub["terms"]],
+        "course_exists": course is not None,
+        "already_teaches": teaches,
+    }
 
 
 def load_pending(cur, submission_id):
@@ -229,14 +376,59 @@ def approval_insert(sub, values, depts):
              values["title"])), None
 
 
-def save_approval(conn, cur, submission_id, insert, values):
+def link_course_to_professor(cur, sub, insert, values):
+    """For a course request that names a professor. Returns the success message.
+
+    The course is added unless it already exists. If the professor doesn't
+    teach it yet, one teaching row is added per requested semester (adding
+    missing term rows first). If they already teach it, nothing changes.
+    """
+    prof_id = sub["submitted_prof_id"]
+    professor = f"{sub['prof_first_name']} {sub['prof_last_name']}"
+    code = f"{values['subject']} {values['course_number']}"
+
+    course = find_course(cur, values["subject"], values["course_number"], lock=True)
+    if course is None:
+        cur.execute(*insert)
+        course_id, added = cur.lastrowid, True
+    else:
+        course_id, added = course["course_id"], False
+
+    if professor_teaches(cur, prof_id, course_id):
+        return f"{professor} already teaches {code}, so nothing was added."
+
+    for season, year in sub["terms"]:
+        cur.execute("SELECT term_id FROM term WHERE season = ? AND term_year = ?", (season, year))
+        term = cur.fetchone()
+        if term is None:
+            cur.execute("INSERT INTO term (season, term_year) VALUES (?, ?)", (season, year))
+            term_id = cur.lastrowid
+        else:
+            term_id = term["term_id"]
+        # modality uses its default, In-Person
+        cur.execute(
+            "INSERT INTO teaching (prof_id, course_id, term_id) VALUES (?, ?, ?)",
+            (prof_id, course_id, term_id),
+        )
+    terms = ", ".join(term_label(t) for t in sub["terms"])
+    first = f"Added {code} and linked it" if added else f"{code} already existed, so it was linked"
+    return f"{first} to {professor} for {terms}."
+
+
+def save_approval(conn, cur, sub, insert, values):
     """Add the professor or course and mark the request approved, together.
 
-    Returns None when saved, "handled" if someone else already handled it,
-    or the error message for a course that already exists.
+    Returns ("ok", message) when saved, ("handled", None) if someone else
+    already handled it, or ("error", message) for a course that already
+    exists on a request that doesn't name a professor.
     """
+    submission_id = sub["submission_id"]
+    message = "Request approved and added."
     try:
-        cur.execute(*insert)
+        if sub["submission_type"] == "course" and sub.get("submitted_prof_id") is not None:
+            message = link_course_to_professor(cur, sub, insert, values)
+        else:
+            cur.execute(*insert)
         cur.execute(
             "UPDATE submission SET status = 'approved', reviewed_at = NOW()"
             " WHERE submission_id = ? AND status = 'pending'",
@@ -244,14 +436,14 @@ def save_approval(conn, cur, submission_id, insert, values):
         )
         if cur.rowcount != 1:  # someone else already handled it
             conn.rollback()
-            return "handled"
+            return "handled", None
         conn.commit()
-        return None
+        return "ok", message
     except mariadb.IntegrityError as e:
         conn.rollback()
         if "uq_course_code" in str(e):
-            return (f"{values['subject']} {values['course_number']}"
-                    " is already in the database. Reject this request instead.")
+            return "error", (f"{values['subject']} {values['course_number']}"
+                             " is already in the database. Reject this request instead.")
         raise
     except Exception:
         conn.rollback()
@@ -266,7 +458,7 @@ def reject_reason_error(reason):
     return None
 
 
-def prefill(sub, depts):
+def prefill(sub, depts, cur=None):
     dept_id = next((d["dept_id"] for d in depts if d["code"] == sub["submitted_dept"]), None)
     if sub["submission_type"] == "professor":
         first, _, last = sub["submitted_prof_name"].partition(" ")
@@ -276,7 +468,14 @@ def prefill(sub, depts):
     subject, number = (match.group(1).upper(), match.group(2).upper()) if match else ("", "")
     if dept_id is None:
         dept_id = next((d["dept_id"] for d in depts if d["code"] == subject), None)
-    return {"subject": subject, "course_number": number, "title": "", "dept_id": dept_id}
+    if dept_id is None:
+        dept_id = sub.get("prof_dept_id")
+    title = ""
+    # An existing course keeps its own title and department
+    course = find_course(cur, subject, number) if cur is not None and subject and number else None
+    if course is not None:
+        title, dept_id = course["title"], course["dept_id"]
+    return {"subject": subject, "course_number": number, "title": title, "dept_id": dept_id}
 
 
 @bp.route("/admin/submissions/<int:submission_id>/approve", methods=["GET", "POST"])
@@ -298,7 +497,7 @@ def approve(submission_id):
                                    values=values, error=error)
 
         if request.method == "GET":
-            return show_form(prefill(sub, depts))
+            return show_form(prefill(sub, depts, cur))
 
         values = {k: clean(k) for k in
                   ("first_name", "last_name", "title", "subject", "course_number")}
@@ -311,17 +510,17 @@ def approve(submission_id):
         if error is not None:
             return show_form(values, error)
 
-        outcome = save_approval(conn, cur, submission_id, insert, values)
+        outcome, message = save_approval(conn, cur, sub, insert, values)
         if outcome == "handled":
             flash("That request was already handled.")
             return redirect(url_for("submissions.admin_list"))
-        if outcome is not None:
-            return show_form(values, outcome)
+        if outcome == "error":
+            return show_form(values, message)
     finally:
         cur.close()
         conn.close()
 
-    flash("Request approved and added.")
+    flash(message)
     return redirect(url_for("submissions.admin_list"))
 
 
@@ -401,11 +600,14 @@ def api_admin_submission(submission_id):
         if sub["status"] != "pending":
             return jsonify(error="That request was already handled."), 409
         depts = departments(cur)
+        values = prefill(sub, depts, cur)
+        plan = approval_plan(cur, sub, values.get("subject"), values.get("course_number"))
     finally:
         cur.close()
         conn.close()
-    return jsonify(submission=json_rows([sub])[0], values=prefill(sub, depts),
-                   departments=depts)
+    sub = {**sub, "terms": [term_label(t) for t in sub["terms"]]}
+    return jsonify(submission=json_rows([sub])[0], values=values,
+                   departments=depts, plan=plan)
 
 
 @api.route("/admin/submissions/<int:submission_id>/approve", methods=["POST"])
@@ -436,15 +638,15 @@ def api_approve(submission_id):
         insert, error = approval_insert(sub, values, departments(cur))
         if error is not None:
             return jsonify(error=error, values=values), 400
-        outcome = save_approval(conn, cur, submission_id, insert, values)
+        outcome, message = save_approval(conn, cur, sub, insert, values)
     finally:
         cur.close()
         conn.close()
     if outcome == "handled":
         return jsonify(error="That request was already handled."), 409
-    if outcome is not None:
-        return jsonify(error=outcome, values=values), 409
-    return jsonify(message="Request approved and added.")
+    if outcome == "error":
+        return jsonify(error=message, values=values), 409
+    return jsonify(message=message)
 
 
 @api.route("/admin/submissions/<int:submission_id>/reject", methods=["POST"])

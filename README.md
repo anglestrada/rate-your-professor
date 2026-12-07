@@ -236,8 +236,9 @@ orphaned content, and rollback after failed tag inserts or review deletion.
 The same command also runs `tests/test_submissions.py`, which covers requesting
 a professor or course (`/submit`) and approving or rejecting requests
 (`/admin/submissions`, admins only), and `tests/test_manage_users.py`, which
-covers suspending, banning and reactivating users (`/admin/users`), and
-`tests/test_account_page.py` for `/account`.
+covers suspending, banning and reactivating users (`/admin/users`),
+`tests/test_account_page.py` for `/account`, and
+`tests/test_admin_dashboard.py` for the admin dashboard (`/admin`).
 
 `tests/test_artemis_launch.py` also checks startup failures and PHP GET/HEAD
 forwarding using temporary local servers. Proxy checks require PHP CLI with its

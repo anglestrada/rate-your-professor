@@ -17,8 +17,9 @@ $csv = (string)($_GET['csv'] ?? '');
 if ($csv !== '' && $error === null) {
     foreach ($reports as $report) {
         if ($report['name'] === $csv) {
+            $filename = 'ryp-' . $report['name'] . '-' . date('Y-m-d') . '.csv';
             header('Content-Type: text/csv; charset=utf-8');
-            header('Content-Disposition: attachment; filename="ryp-' . $report['name'] . '-' . date('Y-m-d') . '.csv"');
+            header('Content-Disposition: attachment; filename="' . $filename . '"');
             $out = fopen('php://output', 'w');
             fputcsv($out, $report['headers'], ',', '"', '');
             foreach ($report['rows'] as $row) {

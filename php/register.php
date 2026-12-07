@@ -71,8 +71,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === null) {
                        value="<?= htmlspecialchars($values['username']) ?>">
 
                 <label for="email">Email</label>
+                <!-- Flask (registration_error() in flask_app/auth.py) makes the final check;
+                     pattern only gives a quick hint in the browser -->
                 <input id="email" name="email" type="email" required autocomplete="email"
+                       placeholder="you@csub.edu"
+                       pattern="[^@\s]+@[cC][sS][uU][bB]\.[eE][dD][uU]"
+                       title="Use your CSUB email address, ending in @csub.edu"
+                       aria-describedby="email-hint"
                        value="<?= htmlspecialchars($values['email']) ?>">
+                <small id="email-hint" class="field-hint">Use your CSUB email address (ending in @csub.edu).</small>
 
                 <label for="password">Password</label>
                 <input id="password" name="password" type="password" minlength="12" required autocomplete="new-password">

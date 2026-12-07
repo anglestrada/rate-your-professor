@@ -13,6 +13,10 @@ bp = Blueprint("auth", __name__)
 # same values as the users.class_year ENUM
 CLASS_YEARS = ["Freshman", "Sophomore", "Junior", "Senior", "Graduate"]
 
+# Only CSUB students and staff can sign up
+ALLOWED_EMAIL_DOMAIN = "csub.edu"
+EMAIL_DOMAIN_ERROR = f"Please use your CSUB email address (ending in @{ALLOWED_EMAIL_DOMAIN})."
+
 # same message either way so it doesn't leak which usernames exist
 LOGIN_FAILED = "Incorrect username or password."
 
@@ -75,6 +79,15 @@ def check_email(email_address):
 # The helpers below are shared by the HTML routes in this file and the JSON
 # routes in api.py, so both apply exactly the same rules.
 
+def is_csub_email(email_address):
+    """True if the address ends in @csub.edu (any letter case).
+
+    Checks the part after the last @, so look-alikes such as
+    name@csub.edu.example.com or name@mycsub.edu don't count.
+    """
+    return email_address.rpartition("@")[2].lower() == ALLOWED_EMAIL_DOMAIN
+
+
 def registration_error(username, email, password, confirm_password, class_year):
     """Return an error message for invalid sign-up details, or None."""
     if not username or len(username) > 30:
@@ -83,6 +96,8 @@ def registration_error(username, email, password, confirm_password, class_year):
         return "Please choose a different username."
     if not check_email(email):
         return "Please enter a valid email address."
+    if not is_csub_email(email):
+        return EMAIL_DOMAIN_ERROR
     if len(password) < 12:
         return "Password must be at least 12 characters."
     if not any(char.isupper() for char in password):

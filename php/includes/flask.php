@@ -219,19 +219,21 @@ function form_token_valid(): bool
     return is_string($submitted) && hash_equals(form_token(), $submitted);
 }
 
-// For forms shown to logged-in users, like Log out in the navbar. Derived
-// from the login cookie, which other sites can't read, so it needs no PHP
-// session and works after the page has started printing.
+// For the Log Out button in the navbar. Flask keeps this token in the
+// logged-in session and returns it from /api/me, so it stays the same even
+// when Flask re-signs the cookie, and other sites can't know it. It needs
+// no PHP session, so it works after the page has started printing.
+// (It used to be a hash of the cookie, which broke whenever the cookie changed.)
 function login_token(): string
 {
-    return hash('sha256', 'ryp-login-token:' . (flask_session_cookie() ?? ''));
+    return (string)(chk_user()['logout_token'] ?? '');
 }
 
 function login_token_valid(): bool
 {
     $submitted = $_POST['login_token'] ?? '';
-    return flask_session_cookie() !== null && is_string($submitted)
-        && hash_equals(login_token(), $submitted);
+    $expected = login_token();
+    return $expected !== '' && is_string($submitted) && hash_equals($expected, $submitted);
 }
 
 // --- One-time messages -------------------------------------------------------

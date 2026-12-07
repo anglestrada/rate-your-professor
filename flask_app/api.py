@@ -8,6 +8,7 @@ application/json, so another site can't trick a browser into calling them.
 """
 
 import functools
+import secrets
 from datetime import date, datetime
 
 from flask import Blueprint, jsonify, request, session
@@ -54,9 +55,17 @@ def fresh_user():
     if row is None or row["user_status"] != "active":
         session.clear()
         return None
-    session["username"] = row["username"]
-    session["user_type"] = row["user_type"]
-    return {"user_id": row["user_id"], "username": row["username"], "user_type": row["user_type"]}
+    # Only write when something changed. Any write makes Flask send a newly
+    # signed cookie, and a cookie that changed on every page broke Log Out.
+    for key in ("username", "user_type"):
+        if session.get(key) != row[key]:
+            session[key] = row[key]
+    # Token for php/logout.php. It lives in the signed session, so other
+    # sites can't read or guess it, and it stays the same until logout.
+    if "logout_token" not in session:
+        session["logout_token"] = secrets.token_urlsafe(32)
+    return {"user_id": row["user_id"], "username": row["username"],
+            "user_type": row["user_type"], "logout_token": session["logout_token"]}
 
 
 def api_admin_required(view):

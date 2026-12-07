@@ -154,10 +154,14 @@ def new_review():
                 else:
                     try:
                         review_id = save_review(db, cur, session["user_id"], data)
-                    except mariadb.Error:
-                        current_app.logger.exception("Failed to save a review")
-                        errors = ["We couldn't save your review. Please try again."]
-                        status = 500
+                    except mariadb.Error as e:
+                        if "already reviewed this section" in str(e):
+                            errors = ["You already reviewed this section. Edit your review instead."]
+                            status = 400
+                        else:
+                            current_app.logger.exception("Failed to save a review")
+                            errors = ["We couldn't save your review. Please try again."]
+                            status = 500
                     else:
                         session.pop("review_csrf_token", None)
                         flash("Your review was posted.")

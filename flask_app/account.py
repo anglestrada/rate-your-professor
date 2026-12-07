@@ -1,8 +1,35 @@
-from flask import Blueprint, render_template, session
+import secrets
+
+import mariadb
+from flask import (Blueprint, abort, flash, redirect, render_template, request,
+                   session, url_for)
 
 from .auth import login_required
 
 bp = Blueprint("account", __name__)
+
+
+def form_token():
+    return session.setdefault("account_csrf_token", secrets.token_urlsafe(32))
+
+
+def token_ok():
+    sent = request.form.get("csrf_token", "")
+    return secrets.compare_digest(sent.encode("utf-8"), form_token().encode("utf-8"))
+
+
+def call_procedure(conn, cur, name, args):
+    try:
+        cur.callproc(name, args)
+        while cur.nextset():
+            pass
+        conn.commit()
+    except mariadb.Error as e:
+        conn.rollback()
+        if e.sqlstate == "45000":
+            return e.errmsg
+        raise
+    return None
 
 
 @bp.route("/account")
@@ -40,7 +67,7 @@ def account():
 
         cur.execute(
             """
-            SELECT cm.review_id, c.body, c.created_at, c.status,
+            SELECT cm.comment_id, cm.review_id, c.body, c.created_at, c.status,
                    rc.status AS review_status, p.first_name, p.last_name
             FROM content AS c
             JOIN comment   AS cm ON cm.comment_id = c.content_id
@@ -71,4 +98,66 @@ def account():
         conn.close()
 
     return render_template("account.html", user=user, reviews=reviews,
-                           comments=comments, requests=requests)
+                           comments=comments, requests=requests,
+                           csrf_token=form_token())
+
+
+@bp.route("/account/comment/<int:comment_id>/edit", methods=["GET", "POST"])
+@login_required
+def edit_comment(comment_id):
+    from .app import get_db
+
+    conn = get_db()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute(
+            "SELECT body FROM content"
+            " WHERE content_id = ? AND user_id = ? AND content_type = 'comment'",
+            (comment_id, session["user_id"]),
+        )
+        comment = cur.fetchone()
+        if comment is None:
+            abort(404)
+        body = comment["body"]
+        error = None
+
+        if request.method == "POST":
+            body = request.form.get("body", "")
+            if not token_ok():
+                error = "Your form expired. Please try again."
+            elif len(body.encode("utf-8")) > 65535:
+                error = "Your comment is too long. Please shorten it."
+            else:
+                error = call_procedure(conn, cur, "sp_update_comment",
+                                       (comment_id, session["user_id"], body.strip()))
+                if error is None:
+                    flash("Comment updated.")
+                    return redirect(url_for("account.account"))
+    finally:
+        cur.close()
+        conn.close()
+
+    return render_template("edit_comment.html", comment_id=comment_id, body=body,
+                           error=error, csrf_token=form_token())
+
+
+@bp.route("/account/comment/<int:comment_id>/delete", methods=["POST"])
+@login_required
+def delete_comment(comment_id):
+    from .app import get_db
+
+    if not token_ok():
+        flash("Your form expired. Please try again.")
+        return redirect(url_for("account.account"))
+
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        error = call_procedure(conn, cur, "sp_delete_comment",
+                               (comment_id, session["user_id"]))
+    finally:
+        cur.close()
+        conn.close()
+
+    flash(error or "Comment deleted.")
+    return redirect(url_for("account.account"))

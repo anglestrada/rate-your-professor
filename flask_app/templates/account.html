@@ -23,6 +23,10 @@
           <p>Rating: {{ r.rating }}/5 &middot; Difficulty: {{ r.difficulty }}/5
              &middot; {{ r.created_at.strftime("%b %d, %Y") }}</p>
           <p>{{ r.body | truncate(200) }}</p>
+          <div class="actions">
+            <a href="{{ url_for('reviews.edit_review', review_id=r.review_id) }}">Edit</a>
+            <a href="{{ url_for('reviews.delete_review', review_id=r.review_id) }}">Delete</a>
+          </div>
         </li>
       {% endfor %}
     </ul>
@@ -46,6 +50,14 @@
             {% if c.status != 'visible' %}<em>({{ c.status }} by a moderator)</em>{% endif %}
           </p>
           <p>{{ c.body | truncate(200) }}</p>
+          <div class="actions">
+            <a href="{{ url_for('account.edit_comment', comment_id=c.comment_id) }}">Edit</a>
+            <form method="post" action="{{ url_for('account.delete_comment', comment_id=c.comment_id) }}"
+                  onsubmit="return confirm('Delete this comment?');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit">Delete</button>
+            </form>
+          </div>
         </li>
       {% endfor %}
     </ul>

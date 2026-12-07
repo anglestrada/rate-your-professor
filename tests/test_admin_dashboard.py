@@ -37,11 +37,12 @@ class AdminDashboardTests(unittest.TestCase):
         cls.addClassCleanup(cls.drop_database)
         cur.execute(f"USE `{cls.database}`")
 
-        schema = (Path(__file__).resolve().parents[1] / "sql/tables.sql").read_text()
-        schema = re.sub(r"--[^\n]*", "", schema)
-        for statement in schema.split(";"):
-            if statement.strip():
-                cur.execute(statement)
+        for name in ("tables.sql", "views.sql"):
+            schema = (Path(__file__).resolve().parents[1] / "sql" / name).read_text()
+            schema = re.sub(r"--[^\n]*", "", schema)
+            for statement in schema.split(";"):
+                if statement.strip():
+                    cur.execute(statement)
 
         cur.executemany(
             "INSERT INTO users (user_id, email, username, password_hash, user_type, user_status)"
@@ -104,7 +105,7 @@ class AdminDashboardTests(unittest.TestCase):
         response = self.client.get("/admin")
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
-        for text in ("3 pending", "1 open", "5 total", "1 suspended", "2 banned"):
+        for text in ("3 pending", "1 open on 1 posts", "5 total", "1 suspended", "2 banned"):
             self.assertIn(text, html)
         for link in ("/admin/submissions", "/admin/reports", "/admin/users",
                      "/admin/users?status=suspended", "/admin/users?status=banned"):

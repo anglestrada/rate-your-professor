@@ -12,7 +12,7 @@
     </li>
     <li>
       <a href="{{ url_for('reviews.admin_reports') }}">Moderation queue</a>
-      <p>{{ counts.reports }} open</p>
+      <p>{{ counts.reports }} open on {{ counts.reported }} posts</p>
     </li>
     <li>
       <a href="{{ url_for('users.admin_users') }}">Users</a>
@@ -21,6 +21,14 @@
         <a href="{{ url_for('users.admin_users', status='suspended') }}">{{ counts.suspended }} suspended</a>,
         <a href="{{ url_for('users.admin_users', status='banned') }}">{{ counts.banned }} banned</a>
       </p>
+    </li>
+    <li>
+      <a href="{{ url_for('admin.statistics') }}">Site report</a>
+      <p>Ratings by department, professor and term</p>
+    </li>
+    <li>
+      <a href="{{ url_for('admin.activity') }}">Activity log</a>
+      <p>{{ counts.rating_changes }} rating changes, {{ counts.deleted }} deleted posts</p>
     </li>
   </ul>
 {% endblock %}

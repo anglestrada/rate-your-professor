@@ -64,7 +64,7 @@ if ($body === false) {
 }
 http_response_code(curl_getinfo($ch, CURLINFO_RESPONSE_CODE));
 
-$pass = ['content-type', 'location', 'set-cookie', 'cache-control', 'vary'];
+$pass = ['content-type', 'content-disposition', 'location', 'set-cookie', 'cache-control', 'vary'];
 foreach ($responseHeaders as $line) {
     $name = strtolower(strtok($line, ':'));
     if (!in_array($name, $pass, true)) {

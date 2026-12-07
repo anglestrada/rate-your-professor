@@ -1,0 +1,250 @@
+import os
+from pathlib import Path
+import re
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+import mariadb
+
+ADMIN, S2, S3, S4 = 1, 2, 3, 4
+SQL = Path(__file__).resolve().parents[1] / "sql"
+
+
+def run_sql_file(cur, name):
+    text = re.sub(r"--[^\n]*", "", (SQL / name).read_text())
+    delimiter = ";"
+    lines = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.upper().startswith("DELIMITER "):
+            delimiter = stripped.split()[1]
+            continue
+        lines.append(line)
+        if stripped.endswith(delimiter):
+            statement = "\n".join(lines).strip()[:-len(delimiter)].strip()
+            lines = []
+            if statement:
+                cur.execute(statement)
+
+
+def page_text(html):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))
+
+
+@unittest.skipUnless(
+    os.getenv("REVIEW_TEST_DB_HOST"),
+    "Set REVIEW_TEST_DB_HOST to an isolated MariaDB server to run these tests.",
+)
+class AdminReportTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        settings = {
+            "DB_HOST": os.environ["REVIEW_TEST_DB_HOST"],
+            "DB_PORT": os.getenv("REVIEW_TEST_DB_PORT", "3306"),
+            "DB_USER": os.getenv("REVIEW_TEST_DB_USER", "root"),
+            "DB_PASSWORD": os.getenv("REVIEW_TEST_DB_PASSWORD", ""),
+            "DB_NAME": f"ryp_report_test_{uuid4().hex}",
+            "PHP_URL": "",
+        }
+        cls.server = mariadb.connect(
+            host=settings["DB_HOST"], port=int(settings["DB_PORT"]),
+            user=settings["DB_USER"], password=settings["DB_PASSWORD"],
+            autocommit=True,
+        )
+        cls.addClassCleanup(cls.server.close)
+        cls.database = settings["DB_NAME"]
+        cur = cls.server.cursor()
+        cur.execute(f"CREATE DATABASE `{cls.database}` CHARACTER SET utf8mb4")
+        cls.addClassCleanup(cls.drop_database)
+        cur.execute(f"USE `{cls.database}`")
+        run_sql_file(cur, "tables.sql")
+        run_sql_file(cur, "views.sql")
+
+        cur.execute("INSERT INTO department VALUES (1, 'CMPS', 'Computer Science'),"
+                    " (2, 'MATH', 'Mathematics')")
+        cur.execute("INSERT INTO professor VALUES (1, 1, 'Ada', 'Lovelace', NULL),"
+                    " (2, 1, 'Alan', 'Turing', NULL), (3, 2, 'Emmy', 'Noether', NULL)")
+        cur.execute("INSERT INTO course VALUES (1, 1, 'CMPS', '3420', 'Database Systems'),"
+                    " (2, 2, 'MATH', '2510', 'Calculus I')")
+        cur.execute("INSERT INTO term VALUES (1, 'Fall', 2025), (2, 'Spring', 2026)")
+        cur.execute("INSERT INTO teaching VALUES (1, 1, 1, 1, 'In-Person'),"
+                    " (2, 2, 1, 2, 'In-Person'), (3, 3, 2, 2, 'In-Person')")
+        cur.executemany(
+            "INSERT INTO users (user_id, email, username, password_hash, user_type, created_at)"
+            " VALUES (?, ?, ?, 'x', ?, '2025-01-01')",
+            [(1, "admin@example.com", "admin", "admin"),
+             (2, "s2@example.com", "s2", "user"),
+             (3, "s3@example.com", "s3", "user"),
+             (4, "s4@example.com", "s4", "user")],
+        )
+        cur.executemany(
+            "INSERT INTO content (content_id, user_id, content_type, body, created_at, status)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            [(1, S2, "review", "Clear lectures", "2025-12-01", "visible"),
+             (2, S3, "review", "Good labs", "2025-12-02", "visible"),
+             (3, S2, "review", "Hard exams", "2026-05-01", "visible"),
+             (4, S3, "review", "Fair grader", "2026-05-02", "visible"),
+             (5, S4, "review", "Selling my textbook", "2026-05-03", "hidden"),
+             (10, S2, "comment", "Was the final hard?", "2026-05-04", "visible"),
+             (11, S3, "comment", "Not really", "2026-05-05", "visible"),
+             (12, S3, "comment", "Agreed", "2026-05-06", "visible")],
+        )
+        cur.executemany(
+            "INSERT INTO review (review_id, teaching_id, rating, difficulty, would_retake)"
+            " VALUES (?, ?, ?, ?, ?)",
+            [(1, 1, 5, 4, 1), (2, 1, 4, 2, 1), (3, 2, 2, 5, 0), (4, 3, 3, 3, 1), (5, 3, 1, 1, 0)],
+        )
+        cur.executemany("INSERT INTO comment VALUES (?, ?, ?)",
+                        [(10, 4, None), (11, 4, 10), (12, 1, None)])
+        cur.execute("INSERT INTO report (reporter_id, content_id, reason) VALUES"
+                    " (2, 5, 'spam'), (3, 5, 'off-topic')")
+        cur.execute("INSERT INTO tag VALUES (1, 'Clear lectures')")
+
+        run_sql_file(cur, "triggers.sql")
+        run_sql_file(cur, "procedures.sql")
+        cur.close()
+
+        environment = patch.dict(os.environ, settings)
+        environment.start()
+        cls.addClassCleanup(environment.stop)
+        from flask_app.app import app
+        cls.app = app
+        config = patch.dict(app.config, TESTING=True, SECRET_KEY="report-test-key")
+        config.start()
+        cls.addClassCleanup(config.stop)
+
+    @classmethod
+    def drop_database(cls):
+        cur = cls.server.cursor()
+        cur.execute(f"DROP DATABASE `{cls.database}`")
+        cur.close()
+
+    def setUp(self):
+        self.client = self.app.test_client()
+
+    def login(self, user_id):
+        with self.client.session_transaction() as s:
+            s["user_id"] = user_id
+            s["user_type"] = "admin" if user_id == ADMIN else "user"
+            s["username"] = "admin" if user_id == ADMIN else f"s{user_id}"
+
+    def query(self, sql, params=()):
+        cur = self.server.cursor()
+        cur.execute(sql, params)
+        rows = cur.fetchall() if cur.description else None
+        cur.close()
+        return rows
+
+    def token(self, url):
+        html = self.client.get(url).get_data(as_text=True)
+        return re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
+
+    def test_only_admins_reach_the_pages(self):
+        pages = ("/admin/statistics", "/admin/statistics/departments.csv", "/admin/activity")
+        for page in pages:
+            self.assertEqual(self.client.get(page).status_code, 302)
+        self.login(S2)
+        for page in pages:
+            self.assertEqual(self.client.get(page).status_code, 403)
+
+    def test_statistics_page(self):
+        self.login(ADMIN)
+        response = self.client.get("/admin/statistics")
+        self.assertEqual(response.status_code, 200)
+        text = page_text(response.get_data(as_text=True))
+        for row in ("CMPS Computer Science 2 3 3.67 3.67 67",
+                    "MATH Mathematics 1 1 3.00 3.00 100",
+                    "Ada Lovelace CMPS 2 4.50 3.00 100",
+                    "Fall 2025 2 4.50 3.00 100",
+                    "Spring 2026 2 2.50 4.00 50",
+                    "2025 2 2 1.00 0.50",
+                    "2026 3 3 1.00 0.75"):
+            self.assertIn(row, text)
+
+    def test_csv_download(self):
+        self.login(ADMIN)
+        response = self.client.get("/admin/statistics/departments.csv")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "text/csv")
+        self.assertIn('attachment; filename="ryp-departments-',
+                      response.headers["Content-Disposition"])
+        lines = response.get_data(as_text=True).splitlines()
+        self.assertEqual(lines[0], "Code,Department,Professors,Reviews,"
+                                   "Avg rating,Avg difficulty,Would retake %")
+        self.assertIn("CMPS,Computer Science,2,3,3.67,3.67,67", lines)
+        years = self.client.get("/admin/statistics/years.csv").get_data(as_text=True)
+        self.assertIn("2026,3,3,1.00,0.75", years.splitlines())
+        self.assertEqual(self.client.get("/admin/statistics/nope.csv").status_code, 404)
+
+    def test_dashboard_uses_the_report_queue(self):
+        self.login(ADMIN)
+        html = self.client.get("/admin").get_data(as_text=True)
+        self.assertIn("2 open on 1 posts", html)
+        self.assertIn('href="/admin/statistics"', html)
+        self.assertIn('href="/admin/activity"', html)
+
+    def test_activity_log_shows_what_the_triggers_saved(self):
+        self.query("UPDATE review SET rating = 1 WHERE review_id = 2")
+        self.addCleanup(self.query, "UPDATE review SET rating = 4 WHERE review_id = 2")
+        self.query("DELETE FROM content WHERE content_id = 12")
+        self.login(ADMIN)
+        response = self.client.get("/admin/activity")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("4 &rarr; 1", html)
+        self.assertIn("Ada Lovelace", html)
+        self.assertIn("Agreed", html)
+
+    def test_second_review_of_a_section_is_refused(self):
+        self.login(S2)
+        before = self.query("SELECT COUNT(*) FROM content")[0][0]
+        response = self.client.post("/review/new", data={
+            "csrf_token": self.token("/review/new"), "teaching_id": "1",
+            "body": "Trying again", "rating": "5", "difficulty": "3",
+            "would_retake": "1",
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("You already reviewed this section", response.get_data(as_text=True))
+        self.assertEqual(self.query("SELECT COUNT(*) FROM content")[0][0], before)
+
+    def test_edit_my_comment(self):
+        self.login(S3)
+        self.assertIn('href="/account/comment/11/edit"',
+                      self.client.get("/account").get_data(as_text=True))
+        self.assertEqual(self.client.get("/account/comment/10/edit").status_code, 404)
+        token = self.token("/account/comment/11/edit")
+
+        response = self.client.post("/account/comment/11/edit",
+                                    data={"csrf_token": token, "body": "   "})
+        self.assertIn("Comment cannot be empty", response.get_data(as_text=True))
+
+        response = self.client.post("/account/comment/11/edit",
+                                    data={"csrf_token": "wrong", "body": "No"})
+        self.assertIn("Your form expired", response.get_data(as_text=True))
+
+        response = self.client.post("/account/comment/11/edit",
+                                    data={"csrf_token": token, "body": "Not at all"})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.query("SELECT body FROM content WHERE content_id = 11"),
+                         [("Not at all",)])
+
+    def test_delete_my_comment(self):
+        self.login(S3)
+        token = self.token("/account/comment/11/edit")
+        self.client.post("/account/comment/10/delete", data={"csrf_token": token})
+        self.assertEqual(self.query("SELECT COUNT(*) FROM content WHERE content_id = 10"), [(1,)])
+
+        self.login(S2)
+        token = self.token("/account/comment/10/edit")
+        response = self.client.post("/account/comment/10/delete", data={"csrf_token": token})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM content WHERE content_id = 10"), [(0,)])
+        self.assertEqual(self.query("SELECT parent_comment_id FROM comment WHERE comment_id = 11"),
+                         [(None,)])
+        self.assertEqual(self.query("SELECT body FROM deleted_content WHERE content_id = 10"),
+                         [("Was the final hard?",)])
+
+
+if __name__ == "__main__":
+    unittest.main()

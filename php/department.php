@@ -1,7 +1,9 @@
 <?php
 require_once 'config.php';
+require_once 'includes/flask.php';
 
-// chk_user();
+// Who is visiting (null if not logged in), checked with Flask's /api/me
+$currentUser = chk_user();
 
 $dept_id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 
@@ -78,7 +80,7 @@ try {
         <?= $showDirectory ? 'Departments' : 'Professors' ?>
     </title>
 
-    <link rel="stylesheet" href="../styles/style.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(stylesheet_url()) ?>">
 </head>
 
 <body>

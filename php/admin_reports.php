@@ -4,6 +4,9 @@
 require_once 'config.php';
 require_once 'includes/flask.php';
 
+// Who is visiting, checked with Flask's /api/me. require_login() and
+// require_admin() reuse this answer instead of asking Flask again.
+$currentUser = chk_user();
 require_admin('admin_reports.php');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -54,7 +57,7 @@ function admin_datetime(?string $iso): string
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Moderation Queue | CSUB Rate Your Professor</title>
-    <link rel="stylesheet" href="../styles/style.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(stylesheet_url()) ?>">
 </head>
 
 <body>
@@ -66,7 +69,6 @@ function admin_datetime(?string $iso): string
                 <p>Unresolved reports, oldest first. Hidden and removed content stays here until its reports are resolved.</p>
             </div>
         </div>
-        <?php include 'includes/admin_nav.php'; ?>
         <?= flash_html($flash) ?>
 
         <?php if ($error !== null): ?>

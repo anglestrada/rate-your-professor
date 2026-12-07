@@ -18,6 +18,15 @@ $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
  */
 $showDirectory = !$id || $id < 1;
 
+/*
+ * The directory loads PROFESSORS_PER_BATCH professors at a time, in
+ * alphabetical order by last name. Scrolling near the bottom asks for
+ * the next batch with professorpage.php?offset=N&partial=1.
+ */
+const PROFESSORS_PER_BATCH = 15;
+
+$directoryOffset = max(0, filter_input(INPUT_GET, 'offset', FILTER_VALIDATE_INT) ?: 0);
+
 try {
     $conn = get_pdo_connection();
 
@@ -40,12 +49,25 @@ try {
                 ON p.dept_id = d.dept_id
             ORDER BY
                 p.last_name ASC,
-                p.first_name ASC
+                p.first_name ASC,
+                p.prof_id ASC
+            LIMIT ? OFFSET ?
         ");
+
+        // One more than a batch, to tell whether another batch follows.
+        // Bound as integers: as text, MariaDB would reject LIMIT '16'.
+        $directoryQuery->bindValue(1, PROFESSORS_PER_BATCH + 1, PDO::PARAM_INT);
+        $directoryQuery->bindValue(2, $directoryOffset, PDO::PARAM_INT);
 
         $directoryQuery->execute();
 
         $professors = $directoryQuery->fetchAll(PDO::FETCH_ASSOC);
+
+        $nextOffset = count($professors) > PROFESSORS_PER_BATCH
+            ? $directoryOffset + PROFESSORS_PER_BATCH
+            : null;
+
+        $professors = array_slice($professors, 0, PROFESSORS_PER_BATCH);
 
         /*
      * ------------------------------------------------------------
@@ -358,6 +380,44 @@ if (!$showDirectory) {
 
 
 /*
+ * One card in the professor directory.
+ */
+function directory_card(array $professor): string
+{
+    $initials = strtoupper(
+        substr($professor['first_name'], 0, 1) . substr($professor['last_name'], 0, 1)
+    );
+    $html = '<a class="professor-directory-card" href="professorpage.php?id='
+        . urlencode($professor['prof_id']) . '">';
+    $html .= '<div class="avatar">' . htmlspecialchars($initials) . '</div>';
+    $html .= '<div class="professor-directory-copy">';
+    $html .= '<strong>' . htmlspecialchars($professor['first_name'] . ' ' . $professor['last_name']) . '</strong>';
+    if (!empty($professor['title'])) {
+        $html .= '<span>' . htmlspecialchars($professor['title']) . '</span>';
+    }
+    $html .= '<small>' . htmlspecialchars($professor['department']) . '</small>';
+    $html .= '</div>';
+    $html .= '<span class="directory-arrow">›</span>';
+    return $html . '</a>';
+}
+
+
+/*
+ * Infinite scroll asks for the next batch of cards as JSON:
+ * {"html": "<a ...>...</a>...", "next": 30} ("next" is null after the last batch).
+ */
+if ($showDirectory && isset($_GET['partial'])) {
+    header('Content-Type: application/json');
+    header('Cache-Control: no-store');
+    echo json_encode([
+        'html' => implode('', array_map('directory_card', $professors)),
+        'next' => $nextOffset,
+    ]);
+    exit;
+}
+
+
+/*
  * Recursively display replies to a review/comment.
  * $replyPage and $reviewId are for each comment's Reply button.
  * $open shows the replies already expanded.
@@ -438,7 +498,7 @@ function displayReplies($commentsByParent, $parentId = 0, array $replyPage = [],
 
     <link
         rel="stylesheet"
-        href="../styles/style.css">
+        href="<?= htmlspecialchars(stylesheet_url()) ?>">
 
 </head>
 
@@ -494,83 +554,83 @@ function displayReplies($commentsByParent, $parentId = 0, array $replyPage = [],
 
             <?php else: ?>
 
+                <?php if ($directoryOffset > 0): ?>
+                    <p class="directory-restart"><a href="professorpage.php">‹ Back to the start of the list</a></p>
+                <?php endif; ?>
+
                 <section class="professor-directory-grid">
 
                     <?php foreach ($professors as $directoryProfessor): ?>
-
-                        <a
-                            class="professor-directory-card"
-                            href="professorpage.php?id=<?= urlencode(
-                                                            $directoryProfessor['prof_id']
-                                                        ) ?>">
-
-                            <div class="avatar">
-
-                                <?= htmlspecialchars(
-                                    strtoupper(
-                                        substr(
-                                            $directoryProfessor['first_name'],
-                                            0,
-                                            1
-                                        )
-                                            .
-                                            substr(
-                                                $directoryProfessor['last_name'],
-                                                0,
-                                                1
-                                            )
-                                    )
-                                ) ?>
-
-                            </div>
-
-                            <div class="professor-directory-copy">
-
-                                <strong>
-
-                                    <?= htmlspecialchars(
-                                        $directoryProfessor['first_name']
-                                    ) ?>
-
-                                    <?= htmlspecialchars(
-                                        $directoryProfessor['last_name']
-                                    ) ?>
-
-                                </strong>
-
-                                <?php if (!empty($directoryProfessor['title'])): ?>
-
-                                    <span>
-                                        <?= htmlspecialchars(
-                                            $directoryProfessor['title']
-                                        ) ?>
-                                    </span>
-
-                                <?php endif; ?>
-
-                                <small>
-
-                                    <?= htmlspecialchars(
-                                        $directoryProfessor['department']
-                                    ) ?>
-
-                                </small>
-
-                            </div>
-
-                            <span class="directory-arrow">
-                                ›
-                            </span>
-
-                        </a>
-
+                        <?= directory_card($directoryProfessor) ?>
                     <?php endforeach; ?>
 
                 </section>
 
+                <?php if ($nextOffset !== null): ?>
+                    <!-- Infinite scroll: the script below loads the next batch when this
+                         link comes near the screen. Without JavaScript it's a normal link. -->
+                    <div class="directory-more">
+                        <a
+                            class="button button-secondary"
+                            id="load-more-professors"
+                            href="professorpage.php?offset=<?= (int)$nextOffset ?>"
+                            data-next="<?= (int)$nextOffset ?>">
+                            Show more professors
+                        </a>
+                    </div>
+                <?php endif; ?>
+
             <?php endif; ?>
 
         </main>
+
+        <script>
+            (function () {
+                const more = document.getElementById("load-more-professors");
+                const grid = document.querySelector(".professor-directory-grid");
+                if (!more || !grid || !("IntersectionObserver" in window)) return;
+
+                let loading = false;
+
+                async function loadNext() {
+                    if (loading || !more.dataset.next) return;
+                    loading = true;
+                    more.textContent = "Loading…";
+                    try {
+                        const response = await fetch(
+                            "professorpage.php?partial=1&offset=" + encodeURIComponent(more.dataset.next)
+                        );
+                        if (!response.ok) throw new Error("HTTP " + response.status);
+                        const data = await response.json();
+                        grid.insertAdjacentHTML("beforeend", data.html);
+                        if (data.next === null) {
+                            observer.disconnect();
+                            more.parentElement.remove();
+                            return;
+                        }
+                        more.dataset.next = data.next;
+                        more.href = "professorpage.php?offset=" + data.next;
+                        more.textContent = "Show more professors";
+                    } catch (error) {
+                        // Leave the link as a fallback the user can click
+                        more.textContent = "Show more professors";
+                    } finally {
+                        loading = false;
+                    }
+                }
+
+                more.addEventListener("click", function (event) {
+                    event.preventDefault();
+                    loadNext();
+                });
+
+                // Start loading a little before the link scrolls into view
+                const observer = new IntersectionObserver(function (entries) {
+                    if (entries.some(entry => entry.isIntersecting)) loadNext();
+                }, { rootMargin: "400px 0px" });
+                observer.observe(more);
+            })();
+        </script>
 
 
     <?php else: ?>

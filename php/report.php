@@ -12,6 +12,9 @@ if (!$reviewId || $reviewId < 1 || ($commentId !== null && $commentId < 1)) {
 }
 $pageUrl = 'report.php?review=' . $reviewId . ($commentId ? '&comment=' . $commentId : '');
 $backUrl = 'review.php?id=' . $reviewId . ($commentId ? '#comment-' . $commentId : '');
+// Who is visiting, checked with Flask's /api/me. require_login() and
+// require_admin() reuse this answer instead of asking Flask again.
+$currentUser = chk_user();
 require_login($pageUrl);
 
 $target = flask_api('GET', '/reports/target?' . http_build_query([
@@ -72,7 +75,7 @@ $token = form_token();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Report <?= ucfirst($what) ?> | CSUB Rate Your Professor</title>
-    <link rel="stylesheet" href="../styles/style.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(stylesheet_url()) ?>">
 </head>
 
 <body>

@@ -2,7 +2,7 @@
 require_once 'config.php';
 require_once 'includes/flask.php';
 
-if (current_user() !== null) {
+if (chk_user() !== null) {
     header('Location: index.php');
     exit;
 }
@@ -49,7 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === null) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sign Up | CSUB Rate Your Professor</title>
-    <link rel="stylesheet" href="../styles/style.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(stylesheet_url()) ?>">
 </head>
 
 <body>

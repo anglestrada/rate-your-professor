@@ -934,8 +934,8 @@ a.department-directory-card:hover .card-title { color: var(--blue2); }
 /* Review page (review.php) */
 .review-page .review-detail { margin-bottom: 28px; }
 .review-detail .review-author a { color: var(--blue); font-weight: 700; text-decoration: none; }
-.review-meta-two { grid-template-columns: repeat(2, 1fr); }
-.review-tags { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 22px 18px; }
+.review-body-stack { display: flex; flex-direction: column; gap: 16px; }
+.review-tags { display: flex; flex-wrap: wrap; gap: 8px; }
 .tag-static { cursor: default; background: #eef4fc; border-color: #cfdcee; color: var(--blue); font-size: 13px; }
 .review-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 22px; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .review-action-links { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -944,7 +944,10 @@ a.department-directory-card:hover .card-title { color: var(--blue2); }
 .comments-section > .reply-list { padding-top: 6px; }
 .comment-date { font-size: 12px; margin-left: 4px; }
 .comment-footer { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
-.comment-footer .reply-actions { margin-top: 0; flex: 1 1 auto; }
+.comment-footer .reply-actions { margin-top: 0; flex: 1 1 auto; justify-content: flex-start; }
+.comment-footer .reply-box > summary { margin-left: 0; }
+.comment-footer .vote-controls { margin-left: auto; }
+.review-actions .vote-controls { margin-left: auto; }
 .add-comment { margin-top: 14px; }
 .add-comment .reply-actions { justify-content: flex-start; }
 .add-comment .reply-box > summary { margin-left: 0; }
@@ -960,10 +963,20 @@ a.department-directory-card:hover .card-title { color: var(--blue2); }
 .quoted-content { margin: 12px 0 16px; padding: 12px 16px; border-left: 3px solid var(--gold); background: var(--soft); border-radius: 0 8px 8px 0; color: var(--ink); line-height: 1.6; }
 
 /* Admin pages */
-.admin-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 24px; border-bottom: 1px solid var(--line); }
-.admin-tabs a { padding: 10px 14px; color: var(--muted); font-weight: 700; font-size: 14px; text-decoration: none; border-bottom: 3px solid transparent; margin-bottom: -1px; }
-.admin-tabs a:hover { color: var(--blue); }
-.admin-tabs a.active { color: var(--blue); border-bottom-color: var(--gold); }
+/* Admin menu under the navbar, only for admins (includes/navbar.php) */
+.navbar.has-admin-bar { height: auto; }
+.navbar.has-admin-bar .nav-inner { height: 76px; }
+.admin-bar { background: var(--navy); }
+.admin-bar-inner { max-width: 1180px; margin: auto; padding: 0 24px; display: flex; align-items: center; gap: 4px; overflow-x: auto; }
+.admin-bar-label { color: var(--gold); font-size: 11px; font-weight: 800; letter-spacing: 1.1px; text-transform: uppercase; margin-right: 10px; }
+.admin-bar a { padding: 10px 12px; color: #c9d3e1; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; border-bottom: 3px solid transparent; }
+.admin-bar a:hover { color: white; }
+.admin-bar a.active { color: white; border-bottom-color: var(--gold); }
+.admin-page .directory-head { margin-bottom: 24px; }
+@media (max-width: 760px) {
+    .navbar.has-admin-bar .nav-inner { height: 66px; }
+    .admin-bar-inner { padding: 0 18px; }
+}
 .admin-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 60px; }
 .admin-card { display: flex; flex-direction: column; gap: 6px; padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--white); color: inherit; text-decoration: none; transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
 a.admin-card:hover { transform: translateY(-2px); border-color: var(--blue); box-shadow: 0 8px 24px rgba(0, 0, 0, .07); }
@@ -995,3 +1008,18 @@ a.admin-card:hover { transform: translateY(-2px); border-color: var(--blue); box
 @media (max-width: 700px) {
     .admin-item-grid { grid-template-columns: 1fr; }
 }
+
+/* Course pages (courses.php?page=N) */
+.pagination { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 28px 0 60px; }
+.pagination-summary { color: var(--muted); font-size: 14px; }
+.pagination-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.page-link { min-width: 40px; height: 40px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #bfc9d6; border-radius: 7px; background: var(--white); color: var(--blue); font-weight: 700; font-size: 14px; text-decoration: none; }
+a.page-link:hover { border-color: var(--blue); background: #f7faff; }
+.page-link.is-current { background: var(--blue); border-color: var(--blue); color: white; }
+.page-link.is-disabled { color: #aeb7c4; border-color: var(--line); }
+.page-gap { align-self: center; color: var(--muted); padding: 0 2px; }
+
+/* Professor directory infinite scroll (professorpage.php) */
+.directory-more { display: flex; justify-content: center; margin: -36px 0 60px; }
+.directory-restart { margin-bottom: 14px; }
+.directory-restart a { color: var(--blue); font-weight: 700; text-decoration: none; }

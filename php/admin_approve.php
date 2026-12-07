@@ -7,6 +7,9 @@ require_once 'includes/flask.php';
 
 $submissionId = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 $pageUrl = 'admin_approve.php?id=' . (int)$submissionId;
+// Who is visiting, checked with Flask's /api/me. require_login() and
+// require_admin() reuse this answer instead of asking Flask again.
+$currentUser = chk_user();
 require_admin($pageUrl);
 if (!$submissionId || $submissionId < 1) {
     show_message_page(404, 'Request not found', "That request doesn't exist.");
@@ -74,13 +77,12 @@ $requested = $sub['submitted_prof_name'] ?? $sub['submitted_class_code'] ?? '';
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Approve Request | CSUB Rate Your Professor</title>
-    <link rel="stylesheet" href="../styles/style.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(stylesheet_url()) ?>">
 </head>
 
 <body>
     <?php include 'includes/navbar.php'; ?>
     <main class="page admin-page">
-        <?php include 'includes/admin_nav.php'; ?>
         <section class="auth-card admin-form-card">
             <span class="section-kicker">Approve request</span>
             <h1><?= htmlspecialchars($requested) ?></h1>

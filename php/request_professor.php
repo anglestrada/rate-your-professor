@@ -5,6 +5,9 @@
 require_once 'config.php';
 require_once 'includes/flask.php';
 
+// Who is visiting, checked with Flask's /api/me. require_login() and
+// require_admin() reuse this answer instead of asking Flask again.
+$currentUser = chk_user();
 require_login('request_professor.php');
 
 $token = form_token();
@@ -48,7 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$errors) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Request a Professor or Course | CSUB Rate Your Professor</title>
-    <link rel="stylesheet" href="../styles/style.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(stylesheet_url()) ?>">
 </head>
 
 <body>

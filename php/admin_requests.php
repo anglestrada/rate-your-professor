@@ -4,6 +4,9 @@
 require_once 'config.php';
 require_once 'includes/flask.php';
 
+// Who is visiting, checked with Flask's /api/me. require_login() and
+// require_admin() reuse this answer instead of asking Flask again.
+$currentUser = chk_user();
 require_admin('admin_requests.php');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -47,7 +50,7 @@ $token = form_token();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Pending Requests | CSUB Rate Your Professor</title>
-    <link rel="stylesheet" href="../styles/style.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(stylesheet_url()) ?>">
 </head>
 
 <body>
@@ -59,7 +62,6 @@ $token = form_token();
                 <p>Professors and courses students asked to add, oldest first.</p>
             </div>
         </div>
-        <?php include 'includes/admin_nav.php'; ?>
         <?= flash_html($flash) ?>
 
         <?php if ($error !== null): ?>

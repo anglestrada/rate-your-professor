@@ -28,13 +28,48 @@ def api_login_required(view):
     return wrapped
 
 
+def fresh_user():
+    """The logged-in user as stored in the database right now, or None.
+
+    The session remembers user_type from the moment of login, so an account
+    made admin (or demoted) later would keep its old role until it logged in
+    again. This reads it again and updates the session. Accounts that were
+    deleted, suspended or banned are logged out.
+    """
+    from .app import get_db
+
+    if "user_id" not in session:
+        return None
+    conn = get_db()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute(
+            "SELECT user_id, username, user_type, user_status FROM users WHERE user_id = ?",
+            (session["user_id"],),
+        )
+        row = cur.fetchone()
+    finally:
+        cur.close()
+        conn.close()
+    if row is None or row["user_status"] != "active":
+        session.clear()
+        return None
+    session["username"] = row["username"]
+    session["user_type"] = row["user_type"]
+    return {"user_id": row["user_id"], "username": row["username"], "user_type": row["user_type"]}
+
+
 def api_admin_required(view):
-    """Like auth.admin_required, but answers with JSON: 401 logged out, 403 not admin."""
+    """Like auth.admin_required, but answers with JSON: 401 logged out, 403 not admin.
+
+    Checks the role in the database, not the one saved at login.
+    """
     @functools.wraps(view)
     def wrapped(*args, **kwargs):
-        if "user_id" not in session:
+        user = fresh_user()
+        if user is None:
             return jsonify(error="Please log in first."), 401
-        if session.get("user_type") != "admin":
+        if user["user_type"] != "admin":
             return jsonify(error="Only admins can do that."), 403
         return view(*args, **kwargs)
     return wrapped
@@ -74,7 +109,8 @@ def text(data, key):
 
 @bp.route("/me")
 def me():
-    user = current_user()
+    """Who is logged in, for chk_user() in php/includes/flask.php."""
+    user = fresh_user()
     return jsonify(logged_in=user is not None, user=user)
 
 

@@ -8,7 +8,7 @@ $username = '';
 $error = null;
 $notice = isset($_GET['registered']) ? 'Account created. You can log in now.' : null;
 
-if (current_user() !== null && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+if (chk_user() !== null && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: ' . $next);
     exit;
 }
@@ -45,7 +45,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Log In | CSUB Rate Your Professor</title>
-    <link rel="stylesheet" href="../styles/style.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(stylesheet_url()) ?>">
 </head>
 
 <body>

@@ -11,6 +11,9 @@ if (!$reviewId || $reviewId < 1) {
     show_message_page(404, 'Review not found', "That review doesn't exist.");
 }
 $pageUrl = 'edit_review.php?id=' . $reviewId;
+// Who is visiting, checked with Flask's /api/me. require_login() and
+// require_admin() reuse this answer instead of asking Flask again.
+$currentUser = chk_user();
 $reviewUser = require_login($pageUrl);
 
 $result = flask_api('GET', '/reviews/' . $reviewId . '/edit');
@@ -91,7 +94,7 @@ $reviewForm = [
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Edit Your Review | CSUB Rate Your Professor</title>
-    <link rel="stylesheet" href="../styles/style.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(stylesheet_url()) ?>">
 </head>
 
 <body>

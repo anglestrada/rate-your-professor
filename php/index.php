@@ -1,6 +1,9 @@
 <?php
 require_once 'config.php';
-// chk_user();
+require_once 'includes/flask.php';
+
+// Who is visiting (null if not logged in), checked with Flask's /api/me
+$currentUser = chk_user();
 $leaderboardDept = isset($_GET['leaderboard_dept'])
     && $_GET['leaderboard_dept'] !== ''
     ? filter_input(INPUT_GET, 'leaderboard_dept', FILTER_VALIDATE_INT)
@@ -69,7 +72,7 @@ try {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CSUB Rate Your Professor</title>
-    <link rel="stylesheet" href="../styles/style.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(stylesheet_url()) ?>">
 </head>
 
 <body>

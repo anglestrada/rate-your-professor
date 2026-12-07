@@ -113,9 +113,13 @@ function flask_api(string $method, string $path, ?array $data = null): array
     ];
 }
 
-// The logged-in user as ['user_id', 'username', 'user_type'], or null.
+// Check who is visiting with Flask's GET /api/me (flask_app/api.py).
+// Returns ['user_id', 'username', 'user_type'], or null for visitors who
+// aren't logged in. Flask reads the role and status from the database each
+// time, so a new admin sees the admin menu without logging in again.
 // Asks Flask at most once per page load, and not at all without a cookie.
-function current_user(): ?array
+// Public pages stay public; use require_login() to make a page members-only.
+function chk_user(): ?array
 {
     static $checked = false;
     static $user = null;
@@ -131,13 +135,10 @@ function current_user(): ?array
     return $user;
 }
 
-// Check who is visiting with Flask's GET /api/me (flask_app/api.py).
-// Returns ['user_id', 'username', 'user_type'], or null for visitors who
-// aren't logged in. Public pages stay public; use require_login() to make
-// a page members-only.
-function chk_user(): ?array
+// Older name for chk_user(), kept so existing calls keep working
+function current_user(): ?array
 {
-    return current_user();
+    return chk_user();
 }
 
 // Message to show when flask_api() returns status 0
@@ -175,7 +176,7 @@ function api_errors(array $result, string $fallback = 'Something went wrong. Ple
 // Call it before the page prints anything.
 function require_login(?string $returnTo = null): array
 {
-    $user = current_user();
+    $user = chk_user();
     if ($user === null) {
         header('Location: login.php?next=' . urlencode($returnTo ?? this_page()), true, 303);
         exit;
@@ -290,6 +291,18 @@ function show_message_page(int $status, string $title, string $message): void
     http_response_code($status);
     include __DIR__ . '/message_page.php';
     exit;
+}
+
+// --- Stylesheet ------------------------------------------------------------
+
+// ../styles/style.css with its last-changed time added, e.g. ?v=1765100000.
+// Browsers keep a stylesheet for a while; a new ?v makes them load the new
+// one as soon as style.css changes, instead of showing the old styles.
+function stylesheet_url(): string
+{
+    $file = __DIR__ . '/../../styles/style.css';
+    $version = is_file($file) ? filemtime($file) : 0;
+    return '../styles/style.css?v=' . $version;
 }
 
 // --- Redirects -------------------------------------------------------------

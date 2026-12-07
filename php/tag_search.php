@@ -4,6 +4,9 @@
 require_once 'config.php';
 require_once 'includes/flask.php';
 
+// Who is searching (null if not logged in), checked with Flask's /api/me
+$currentUser = chk_user();
+
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
 

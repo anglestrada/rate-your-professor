@@ -146,8 +146,8 @@ function show_comments(array $children, int $parentId, array $ctx): void
         echo '<p>' . nl2br(htmlspecialchars($comment['body'])) . '</p>';
         echo vote_error_html($ctx['vote_error'], $commentId);
         echo '<div class="comment-footer">';
-        echo vote_controls($comment, $commentId, $ctx['user'], $ctx['token'], $ctx['url']);
         echo reply_box($ctx['reply_page'], $ctx['review_id'], $commentId, $report);
+        echo vote_controls($comment, $commentId, $ctx['user'], $ctx['token'], $ctx['url']);
         echo '</div>';
 
         if (!empty($children[$commentId])) {
@@ -170,7 +170,7 @@ $professorName = $review['first_name'] . ' ' . $review['last_name'];
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Review of <?= htmlspecialchars($professorName) ?> | CSUB Rate Your Professor</title>
-    <link rel="stylesheet" href="../styles/style.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(stylesheet_url()) ?>">
 </head>
 
 <body>
@@ -205,25 +205,26 @@ $professorName = $review['first_name'] . ' ' . $review['last_name'];
                 </div>
             </div>
 
-            <div class="review-meta review-meta-two">
+            <div class="review-meta">
                 <div><span>Difficulty</span><strong><?= (int)$review['difficulty'] ?> / 5</strong></div>
-                <div><span>Score</span><strong><?= (int)$review['score'] ?></strong></div>
+                <div><span>Would Retake</span><strong><?= $review['would_retake'] === null ? 'N/A' : ($review['would_retake'] ? 'Yes' : 'No') ?></strong></div>
+                <div><span>Grade</span><strong><?= htmlspecialchars($review['grade'] ?? 'N/A') ?></strong></div>
             </div>
 
-            <div class="review-body">
+            <div class="review-body review-body-stack">
                 <p><?= nl2br(htmlspecialchars($review['body'])) ?></p>
+
+                <?php if ($tags): ?>
+                    <div class="review-tags">
+                        <?php foreach ($tags as $tag): ?>
+                            <span class="tag-chip tag-static"><?= htmlspecialchars($tag) ?></span>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
             </div>
 
-            <?php if ($tags): ?>
-                <div class="review-tags">
-                    <?php foreach ($tags as $tag): ?>
-                        <span class="tag-chip tag-static"><?= htmlspecialchars($tag) ?></span>
-                    <?php endforeach; ?>
-                </div>
-            <?php endif; ?>
-
+            <!-- Edit/Delete/Report on the left, votes at the bottom right -->
             <div class="review-actions" id="review-votes">
-                <?= vote_controls($review, null, $currentUser, $pageToken, $pageUrl) ?>
                 <div class="review-action-links">
                     <?php if ($isOwner): ?>
                         <a class="reply-button reply-secondary" href="edit_review.php?id=<?= (int)$review['review_id'] ?>">Edit</a>
@@ -231,6 +232,7 @@ $professorName = $review['first_name'] . ' ' . $review['last_name'];
                     <?php endif; ?>
                     <a class="reply-button reply-secondary" href="report.php?review=<?= (int)$review['review_id'] ?>">Report</a>
                 </div>
+                <?= vote_controls($review, null, $currentUser, $pageToken, $pageUrl) ?>
             </div>
             <?= vote_error_html($voteError, null) ?>
         </article>

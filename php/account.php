@@ -4,6 +4,9 @@
 require_once 'config.php';
 require_once 'includes/flask.php';
 
+// Who is visiting, checked with Flask's /api/me. require_login() and
+// require_admin() reuse this answer instead of asking Flask again.
+$currentUser = chk_user();
 require_login('account.php');
 
 $result = flask_api('GET', '/account');
@@ -38,7 +41,7 @@ function account_excerpt(string $text): string
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>My Account | CSUB Rate Your Professor</title>
-    <link rel="stylesheet" href="../styles/style.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(stylesheet_url()) ?>">
 </head>
 
 <body>

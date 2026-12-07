@@ -908,7 +908,7 @@ def load_review_page(cur, review_id, user_id):
     """
     cur.execute(
         """
-        SELECT r.review_id, r.rating, r.difficulty,
+        SELECT r.review_id, r.rating, r.difficulty, r.grade, r.would_retake,
                content.body, content.created_at, content.user_id, u.username,
                p.prof_id, p.first_name, p.last_name,
                c.subject, c.course_number, c.title AS course_title,

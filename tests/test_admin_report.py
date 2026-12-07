@@ -245,6 +245,80 @@ class AdminReportTests(unittest.TestCase):
         self.assertEqual(self.query("SELECT body FROM deleted_content WHERE content_id = 10"),
                          [("Was the final hard?",)])
 
+    def test_api_needs_an_admin(self):
+        pages = ("/api/admin/statistics", "/api/admin/activity", "/api/admin/summary")
+        for page in pages:
+            self.assertEqual(self.client.get(page).status_code, 401)
+        self.login(S2)
+        for page in pages:
+            self.assertEqual(self.client.get(page).status_code, 403)
+
+    def test_api_statistics(self):
+        self.login(ADMIN)
+        response = self.client.get("/api/admin/statistics")
+        self.assertEqual(response.status_code, 200)
+        reports = {report["name"]: report for report in response.get_json()["reports"]}
+        self.assertEqual(list(reports), ["departments", "professors", "terms", "years"])
+        rows = [[str(cell) for cell in row] for row in reports["departments"]["rows"]]
+        self.assertIn(["CMPS", "Computer Science", "2", "3", "3.67", "3.67", "67"], rows)
+        rows = [[str(cell) for cell in row] for row in reports["years"]["rows"]]
+        self.assertIn(["2026", "3", "3", "1.00", "0.75"], rows)
+        counts = self.client.get("/api/admin/summary").get_json()["counts"]
+        self.assertEqual((int(counts["reports"]), counts["reported"]), (2, 1))
+
+    def test_api_comment_procedures(self):
+        self.login(S4)
+        response = self.client.post("/api/reviews/4/comments", json={"body": "Thanks"})
+        self.assertEqual(response.status_code, 201)
+        comment_id = response.get_json()["comment_id"]
+        self.assertEqual(self.query("SELECT user_id, review_id FROM content JOIN comment"
+                                    " ON comment_id = content_id WHERE content_id = ?",
+                                    (comment_id,)), [(S4, 4)])
+        mine = self.client.get("/api/account").get_json()["comments"]
+        self.assertIn(comment_id, [comment["comment_id"] for comment in mine])
+
+        url = f"/api/comments/{comment_id}"
+        response = self.client.put(url, json={"body": "   "})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json()["error"], "Comment cannot be empty")
+        self.assertEqual(self.client.put(url, json={"body": "Thank you"}).status_code, 200)
+        self.assertEqual(self.query("SELECT body FROM content WHERE content_id = ?",
+                                    (comment_id,)), [("Thank you",)])
+
+        self.login(S2)
+        self.assertEqual(self.client.put(url, json={"body": "Mine now"}).status_code, 403)
+        self.assertEqual(self.client.delete(url, json={}).status_code, 403)
+        self.assertEqual(self.client.delete("/api/comments/999999", json={}).status_code, 404)
+
+        self.login(S4)
+        self.assertEqual(self.client.delete(url, json={}).status_code, 200)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM content WHERE content_id = ?",
+                                    (comment_id,)), [(0,)])
+        self.assertEqual(self.query("SELECT body FROM deleted_content WHERE content_id = ?",
+                                    (comment_id,)), [("Thank you",)])
+
+    def test_api_second_review_of_a_section_is_refused(self):
+        self.login(S2)
+        response = self.client.post("/api/reviews", json={
+            "teaching_id": 1, "body": "Trying again", "rating": 5, "difficulty": 3,
+            "would_retake": True,
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json()["errors"],
+                         ["You already reviewed this section. Edit your review instead."])
+
+    def test_api_activity(self):
+        self.query("UPDATE review SET difficulty = 5 WHERE review_id = 4")
+        self.addCleanup(self.query, "UPDATE review SET difficulty = 3 WHERE review_id = 4")
+        self.login(ADMIN)
+        data = self.client.get("/api/admin/activity").get_json()
+        change = data["changes"][0]
+        self.assertEqual((change["review_id"], change["old_difficulty"], change["new_difficulty"]),
+                         (4, 3, 5))
+        self.assertEqual(change["last_name"], "Noether")
+        self.assertIn("deleted", data)
+
+
 
 if __name__ == "__main__":
     unittest.main()

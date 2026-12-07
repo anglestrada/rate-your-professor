@@ -1024,3 +1024,25 @@ a.page-link:hover { border-color: var(--blue); background: #f7faff; }
 .directory-more { display: flex; justify-content: center; margin: -36px 0 60px; }
 .directory-restart { margin-bottom: 14px; }
 .directory-restart a { color: var(--blue); font-weight: 700; text-decoration: none; }
+
+/* Site report and activity log (admin_statistics.php, admin_activity.php) */
+.report-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+.report-tools input { min-height: 44px; min-width: 240px; padding: 0 12px; border: 1px solid #bfc9d6; border-radius: 7px; }
+.report-section { margin-bottom: 44px; }
+.report-section h2 { font-size: 22px; color: var(--navy); margin-bottom: 12px; }
+.report-section .admin-table-wrap { margin-bottom: 10px; }
+.admin-table th.num, .admin-table td.num { text-align: right; white-space: nowrap; }
+.sortable th { cursor: pointer; user-select: none; }
+.sortable th[data-dir="up"]::after { content: " \25B2"; }
+.sortable th[data-dir="down"]::after { content: " \25BC"; }
+.rating-track { display: inline-block; width: 80px; height: 8px; margin-left: 8px; background: #e6ebf2; border-radius: 4px; vertical-align: middle; }
+.rating-bar { display: block; height: 8px; background: var(--blue); border-radius: 4px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.account-list .admin-row-actions { margin-top: 10px; }
+
+@media print {
+    .navbar, footer, .no-print { display: none !important; }
+    .page { min-height: 0; padding-top: 0; }
+    .admin-table-wrap { overflow: visible; }
+    .report-section h2 { page-break-after: avoid; }
+    .admin-table tr { page-break-inside: avoid; }
+}

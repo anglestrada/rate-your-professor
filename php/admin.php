@@ -50,7 +50,7 @@ $flash = take_flash_messages();
                 <a class="admin-card" href="admin_reports.php">
                     <span class="stat-label">Moderation Queue</span>
                     <strong><?= (int)$counts['reports'] ?></strong>
-                    <small>open reports</small>
+                    <small>open reports on <?= (int)$counts['reported'] ?> posts</small>
                 </a>
                 <div class="admin-card">
                     <span class="stat-label"><a href="admin_users.php">Users</a></span>
@@ -60,6 +60,16 @@ $flash = take_flash_messages();
                         <a href="admin_users.php?status=banned"><?= (int)$counts['banned'] ?> banned</a>
                     </small>
                 </div>
+                <a class="admin-card" href="admin_statistics.php">
+                    <span class="stat-label">Site Report</span>
+                    <strong>4</strong>
+                    <small>tables: departments, professors, terms and years</small>
+                </a>
+                <a class="admin-card" href="admin_activity.php">
+                    <span class="stat-label">Activity Log</span>
+                    <strong><?= (int)$counts['rating_changes'] + (int)$counts['deleted'] ?></strong>
+                    <small><?= (int)$counts['rating_changes'] ?> rating changes, <?= (int)$counts['deleted'] ?> deleted posts</small>
+                </a>
             </div>
         <?php endif; ?>
     </main>

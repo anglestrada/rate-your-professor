@@ -1031,7 +1031,9 @@ def api_new_review():
             return jsonify(errors=errors), 400
         try:
             review_id = save_review(db, cur, session["user_id"], review)
-        except mariadb.Error:
+        except mariadb.Error as e:
+            if "already reviewed this section" in str(e):
+                return jsonify(errors=["You already reviewed this section. Edit your review instead."]), 400
             current_app.logger.exception("Failed to save a review from the API")
             return jsonify(errors=["We couldn't save your review. Please try again."]), 500
     finally:
@@ -1046,8 +1048,8 @@ def api_new_review():
 def api_new_comment(review_id):
     """Comment on a review, or reply to a comment with parent_comment_id.
 
-    Uses the same checks and save_comment() as new_comment(). The author is
-    always the logged-in user from the session.
+    Uses the same checks as new_comment(), then saves with the sp_add_comment
+    procedure. The author is always the logged-in user from the session.
     """
     from .app import get_db
 
@@ -1083,8 +1085,15 @@ def api_new_comment(review_id):
         if error is not None:
             return jsonify(errors=[error]), 400
         try:
-            comment_id = save_comment(db, cur, session["user_id"], review_id, body, parent_id)
-        except mariadb.Error:
+            cur.callproc("sp_add_comment",
+                         (session["user_id"], review_id, parent_id, body, None))
+            comment_id = cur.fetchone()["p_comment_id"]
+            while cur.nextset():
+                pass
+            db.commit()
+        except mariadb.Error as e:
+            if e.sqlstate == "45000":
+                return jsonify(errors=[e.errmsg]), 400
             current_app.logger.exception("Failed to save a comment from the API")
             return jsonify(errors=["We couldn't post your comment. Please try again."]), 500
     finally:

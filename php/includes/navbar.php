@@ -80,6 +80,8 @@ $navReturnTo = in_array($currentPage, ['login.php', 'register.php'], true)
             'admin_requests.php' => 'Requests',
             'admin_reports.php' => 'Moderation Queue',
             'admin_users.php' => 'Users',
+            'admin_statistics.php' => 'Site Report',
+            'admin_activity.php' => 'Activity Log',
         ];
         $adminCurrent = $currentPage === 'admin_approve.php' ? 'admin_requests.php' : $currentPage;
         ?>

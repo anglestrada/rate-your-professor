@@ -9,6 +9,28 @@ require_once 'includes/flask.php';
 $currentUser = chk_user();
 require_login('account.php');
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $commentId = filter_input(INPUT_POST, 'comment_id', FILTER_VALIDATE_INT);
+    if (!form_token_valid()) {
+        flash_message('Your form expired. Please try again.', 'error');
+    } elseif (!$commentId || $commentId < 1) {
+        flash_message("That comment doesn't exist.", 'error');
+    } else {
+        $deleted = flask_api('DELETE', '/comments/' . $commentId);
+        if (flask_needs_login($deleted)) {
+            header('Location: login.php?next=account.php', true, 303);
+            exit;
+        }
+        if ($deleted['status'] === 200) {
+            flash_message('Comment deleted.');
+        } else {
+            flash_message(api_errors($deleted)[0], 'error');
+        }
+    }
+    header('Location: account.php', true, 303);
+    exit;
+}
+
 $result = flask_api('GET', '/account');
 if (flask_needs_login($result)) {
     header('Location: login.php?next=account.php', true, 303);
@@ -20,6 +42,8 @@ $user = $account['user'] ?? null;
 $reviews = $account['reviews'] ?? [];
 $comments = $account['comments'] ?? [];
 $requests = $account['requests'] ?? [];
+$flash = take_flash_messages();
+$token = form_token();
 
 // "2026-03-04T10:15:00" -> "Mar 04, 2026"
 function account_date(?string $iso): string
@@ -50,6 +74,7 @@ function account_excerpt(string $text): string
         <?php if ($loadError !== null || $user === null): ?>
             <p class="form-error" role="alert"><?= htmlspecialchars($loadError ?? 'We couldn\'t load your account.') ?></p>
         <?php else: ?>
+            <?= flash_html($flash) ?>
             <section class="account-header">
                 <div class="avatar avatar-large"><?= htmlspecialchars(strtoupper(mb_substr($user['username'], 0, 1))) ?></div>
                 <div>
@@ -120,6 +145,15 @@ function account_excerpt(string $text): string
                                     <?php endif; ?>
                                 </p>
                                 <p><?= htmlspecialchars(account_excerpt($comment['body'])) ?></p>
+                                <div class="admin-row-actions">
+                                    <a href="edit_comment.php?id=<?= (int)$comment['comment_id'] ?>">Edit</a>
+                                    <form method="POST" action="account.php" class="inline-form"
+                                        onsubmit="return confirm('Delete this comment?');">
+                                        <input type="hidden" name="form_token" value="<?= htmlspecialchars($token) ?>">
+                                        <input type="hidden" name="comment_id" value="<?= (int)$comment['comment_id'] ?>">
+                                        <button type="submit" class="button button-secondary">Delete</button>
+                                    </form>
+                                </div>
                             </li>
                         <?php endforeach; ?>
                     </ul>

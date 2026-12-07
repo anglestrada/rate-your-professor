@@ -39,6 +39,9 @@ $phpPages = [
     '#^/admin/submissions$#' => 'admin_requests.php',
     '#^/admin/submissions/(\d+)/approve$#' => 'admin_approve.php?id=$1',
     '#^/admin/users$#' => 'admin_users.php',
+    '#^/admin/statistics$#' => 'admin_statistics.php',
+    '#^/admin/activity$#' => 'admin_activity.php',
+    '#^/account/comment/(\d+)/edit$#' => 'edit_comment.php?id=$1',
 ];
 if (in_array($_SERVER['REQUEST_METHOD'], ['GET', 'HEAD'], true)) {
     foreach ($phpPages as $pattern => $page) {

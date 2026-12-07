@@ -34,10 +34,10 @@ $navReturnTo = in_array($currentPage, ['login.php', 'register.php'], true)
 
         <nav class="nav-links" aria-label="Primary navigation">
             <a class="<?= $isHome ? 'active' : '' ?>" href="index.php">Home</a>
-            <a class="<? //= $currentPage === 'professorpage.php' ? 'active' : '' 
+            <a class="<?= $currentPage === 'professorpage.php' ? 'active' : '' 
                         ?>" href="professorpage.php">Professors</a>
             <a class="<?= $currentPage === 'courses.php' ? 'active' : '' ?>" href="courses.php">Courses</a>
-            <a class="<? //= $currentPage === 'department.php' ? 'active' : '' 
+            <a class="<?= $currentPage === 'department.php' ? 'active' : '' 
                         ?>" href="department.php">Departments</a>
             <a class="<?= $currentPage === 'request_professor.php' ? 'active' : '' ?>" href="request_professor.php">Request a Professor</a>
             <div class="mobile-auth">

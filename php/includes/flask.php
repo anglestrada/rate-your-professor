@@ -131,6 +131,15 @@ function current_user(): ?array
     return $user;
 }
 
+// Check who is visiting with Flask's GET /api/me (flask_app/api.py).
+// Returns ['user_id', 'username', 'user_type'], or null for visitors who
+// aren't logged in. Public pages stay public; use require_login() to make
+// a page members-only.
+function chk_user(): ?array
+{
+    return current_user();
+}
+
 // Message to show when flask_api() returns status 0
 const FLASK_OFFLINE = 'This part of the site is offline right now. Start it on Artemis with ~/ryp/run_flask.sh.';
 

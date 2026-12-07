@@ -139,7 +139,10 @@ try {
 
                     <?php foreach ($departments as $department): ?>
 
-                        <div class="department-directory-card">
+                        <!-- The whole card is the link to the department -->
+                        <a
+                            class="department-directory-card"
+                            href="department.php?id=<?= urlencode($department['dept_id']) ?>">
 
                             <div class="dept-monogram department-icon">
                                 <?= htmlspecialchars(
@@ -149,11 +152,9 @@ try {
 
                             <div class="department-directory-info">
 
-                                <a
-                                    class="card-title"
-                                    href="department.php?id=<?= urlencode($department['dept_id']) ?>">
+                                <span class="card-title">
                                     <?= htmlspecialchars($department['dept_name']) ?>
-                                </a>
+                                </span>
                                 <!--
                 <p class="muted">
                     <? //= htmlspecialchars($department['professor_count']) 
@@ -167,13 +168,9 @@ try {
 
                             </div>
 
-                            <a
-                                class="button button-secondary"
-                                href="department.php?id=<?= urlencode($department['dept_id']) ?>">
-                                View Department
-                            </a>
+                            <span class="directory-arrow" aria-hidden="true">›</span>
 
-                        </div>
+                        </a>
 
                     <?php endforeach; ?>
 

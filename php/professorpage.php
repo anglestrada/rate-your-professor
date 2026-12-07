@@ -5,8 +5,10 @@ ini_set('display_errors', 1);
 require_once 'config.php';
 require_once 'includes/flask.php';
 require_once 'includes/review_form.php';
+require_once 'includes/reply_form.php';
 
-// chk_user();
+// Who is visiting (null if not logged in), checked with Flask's /api/me
+$currentUser = chk_user();
 
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 
@@ -81,7 +83,8 @@ try {
          * teaching_id Flask needs to save the review.
          */
         $writeMode = isset($_GET['write'])
-            || $_SERVER['REQUEST_METHOD'] === 'POST';
+            || ($_SERVER['REQUEST_METHOD'] === 'POST'
+                && ($_POST['action'] ?? 'review') === 'review');
 
         $teachingOptions = [];
 
@@ -231,6 +234,7 @@ try {
                 r.grade,
                 c.body,
                 c.created_at,
+                u.username,
                 co.subject,
                 co.course_number,
                 co.title AS course_title
@@ -244,6 +248,10 @@ try {
 
             JOIN content AS c
                 ON r.review_id = c.content_id
+
+            -- content.user_id is the author of every review and comment
+            JOIN users AS u
+                ON c.user_id = u.user_id
 
             WHERE t.prof_id = ?
               AND c.status = 'visible'
@@ -264,11 +272,15 @@ try {
                 cm.comment_id,
                 cm.parent_comment_id,
                 c.body,
-                c.created_at
+                c.created_at,
+                u.username
             FROM comment AS cm
 
             JOIN content AS c
                 ON cm.comment_id = c.content_id
+
+            JOIN users AS u
+                ON c.user_id = u.user_id
 
             WHERE cm.review_id = ?
               AND c.status = 'visible'
@@ -298,20 +310,43 @@ if (!$showDirectory) {
 
     $reviewPosted = isset($_GET['posted']);
 
-    $reviewUser = current_user();
+    $reviewUser = $currentUser;
 
     $reviewValues = review_form_defaults();
 
     $reviewErrors = [];
 
+    $replyState = null;
+
+    $reviewIdsOnPage = array_map('intval', array_column($reviews, 'review_id'));
+
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        [$reviewValues, $reviewErrors] = submit_review_form($id, $teachingOptions);
+        if (($_POST['action'] ?? 'review') === 'reply') {
+            $replyState = submit_reply_form($id, $reviewIdsOnPage);
+        } else {
+            [$reviewValues, $reviewErrors] = submit_review_form($id, $teachingOptions);
+        }
     }
 
+    // One form token serves the review form and every Reply form
+    $pageToken = $currentUser !== null ? form_token() : '';
+
     if ($writeMode && $reviewUser !== null && !empty($teachingOptions)) {
-        $reviewToken = form_token();
+        $reviewToken = $pageToken;
         $reviewChoices = review_form_choices($reviewValues['tags']);
     }
+
+    // Open the replies of the review that was just replied to, or whose
+    // reply form has an error, so the new reply or the error is visible.
+    $openRepliesFor = $replyState['review_id']
+        ?? filter_input(INPUT_GET, 'review', FILTER_VALIDATE_INT);
+
+    $replyPage = [
+        'prof_id' => $id,
+        'user' => $currentUser,
+        'token' => $pageToken,
+        'reply' => $replyState,
+    ];
 
     $writeReviewLink = $reviewUser === null
         ? 'login.php?next=' . urlencode('professorpage.php?id=' . $id . '&write=1')
@@ -321,14 +356,16 @@ if (!$showDirectory) {
 
 /*
  * Recursively display replies to a review/comment.
+ * $replyPage and $reviewId are for each comment's Reply button.
+ * $open shows the replies already expanded.
  */
-function displayReplies($commentsByParent, $parentId = 0)
+function displayReplies($commentsByParent, $parentId = 0, array $replyPage = [], int $reviewId = 0, bool $open = false)
 {
     if (empty($commentsByParent[$parentId])) {
         return;
     }
 
-    echo '<details class="review-replies">';
+    echo '<details class="review-replies"' . ($open ? ' open' : '') . '>';
 
     echo '<summary>Show replies</summary>';
 
@@ -336,20 +373,31 @@ function displayReplies($commentsByParent, $parentId = 0)
 
     foreach ($commentsByParent[$parentId] as $comment) {
 
-        echo '<div class="review-comment">';
+        $username = $comment['username'];
+
+        echo '<div class="review-comment" id="comment-' . (int)$comment['comment_id'] . '">';
 
         echo '<div class="comment-header">';
-        echo '<span class="comment-avatar">S</span>';
-        echo '<strong>Student</strong>';
+        echo '<span class="comment-avatar">'
+            . htmlspecialchars(strtoupper(mb_substr($username, 0, 1)))
+            . '</span>';
+        echo '<strong>' . htmlspecialchars($username) . '</strong>';
         echo '</div>';
 
         echo '<p>'
             . nl2br(htmlspecialchars($comment['body']))
             . '</p>';
 
+        if ($replyPage) {
+            echo reply_box($replyPage, $reviewId, (int)$comment['comment_id']);
+        }
+
         displayReplies(
             $commentsByParent,
-            $comment['comment_id']
+            $comment['comment_id'],
+            $replyPage,
+            $reviewId,
+            $open
         );
 
         echo '</div>';
@@ -940,6 +988,25 @@ function displayReplies($commentsByParent, $parentId = 0)
                     <p class="form-notice">Your review was posted.</p>
                 <?php endif; ?>
 
+                <?php if (isset($_GET['replied'])): ?>
+                    <p class="form-notice">Your reply was posted.</p>
+                <?php endif; ?>
+
+                <?php
+                // Reply errors for a review that isn't shown here have no
+                // Reply form to appear in, so show them at the top instead.
+                if (
+                    $replyState !== null
+                    && !in_array($replyState['review_id'], $reviewIdsOnPage, true)
+                ):
+                    foreach ($replyState['errors'] as $error):
+                ?>
+                        <p class="form-error" role="alert"><?= htmlspecialchars($error) ?></p>
+                <?php
+                    endforeach;
+                endif;
+                ?>
+
                 <div class="content-heading reviews-heading">
 
                     <div>
@@ -974,7 +1041,9 @@ function displayReplies($commentsByParent, $parentId = 0)
 
                         <?php foreach ($reviews as $review): ?>
 
-                            <article class="review-card">
+                            <article
+                                class="review-card"
+                                id="review-<?= (int)$review['review_id'] ?>">
 
                                 <!-- Review header -->
 
@@ -999,6 +1068,18 @@ function displayReplies($commentsByParent, $parentId = 0)
                                             <?= htmlspecialchars(
                                                 $review['course_title']
                                             ) ?>
+
+                                        </small>
+
+                                        <small class="review-author">
+
+                                            Reviewed by
+
+                                            <strong>
+                                                <?= htmlspecialchars(
+                                                    $review['username']
+                                                ) ?>
+                                            </strong>
 
                                         </small>
 
@@ -1135,10 +1216,24 @@ function displayReplies($commentsByParent, $parentId = 0)
                                 }
 
                                 displayReplies(
-                                    $commentsByParent
+                                    $commentsByParent,
+                                    0,
+                                    $replyPage,
+                                    (int)$review['review_id'],
+                                    $openRepliesFor === (int)$review['review_id']
                                 );
 
                                 ?>
+
+                                <!-- Reply to the review itself (comment with no parent) -->
+
+                                <div class="review-reply">
+                                    <?= reply_box(
+                                        $replyPage,
+                                        (int)$review['review_id'],
+                                        null
+                                    ) ?>
+                                </div>
 
                             </article>
 

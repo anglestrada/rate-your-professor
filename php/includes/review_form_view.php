@@ -33,6 +33,7 @@ $professorName = $professor['first_name'] . ' ' . $professor['last_name'];
         <?php endforeach; ?>
 
         <form method="POST" action="professorpage.php?id=<?= (int)$id ?>#write-review" class="stack-form review-form">
+            <input type="hidden" name="action" value="review">
             <input type="hidden" name="form_token" value="<?= htmlspecialchars($reviewToken) ?>">
 
             <div class="form-row">

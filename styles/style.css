@@ -887,3 +887,34 @@ a { color:inherit; }
 .pw-rules li::before { content: "✗ "; }
 .pw-rules li.ok { color: #2a7a2a; }
 .pw-rules li.ok::before { content: "✓ "; }
+
+/* No underlines on links that look like buttons or cards (e.g. Write a Review) */
+a.button,
+a.button:hover,
+a.reply-button,
+a.reply-button:hover,
+a.department-directory-card,
+a.department-directory-card:hover,
+a.department-directory-card .card-title,
+a.department-directory-card:hover .card-title { text-decoration: none; }
+
+/* Departments directory: the whole card is the link (department.php) */
+a.department-directory-card { color: inherit; }
+a.department-directory-card:hover .card-title { color: var(--blue2); }
+
+/* Review author and Reply buttons on professorpage.php (includes/reply_form.php) */
+.review-author { margin-top: 4px; }
+.review-author strong { color: var(--ink); }
+.review-reply { padding: 0 22px 18px; }
+.reply-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+.reply-box { width: 100%; }
+.reply-box > summary { list-style: none; display: block; width: fit-content; margin-left: auto; }
+.reply-box > summary::-webkit-details-marker { display: none; }
+.reply-button { display: inline-flex; align-items: center; padding: 5px 14px; border: 1px solid #bfc9d6; border-radius: 999px; background: var(--white); color: var(--blue); font-size: 13px; font-weight: 700; cursor: pointer; }
+.reply-button:hover { border-color: var(--blue); background: #f7faff; }
+.reply-box[open] > summary { margin-bottom: 4px; }
+.reply-form { padding: 4px 0 2px; }
+.reply-form label { margin-top: 0; font-size: 13px; }
+.reply-form .button { align-self: flex-end; margin-top: 8px; min-height: 36px; }
+.review-comment:target,
+.review-card:target { box-shadow: 0 0 0 3px rgba(242, 185, 11, .55); }

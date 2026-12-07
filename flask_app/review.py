@@ -2,13 +2,6 @@ import secrets
 
 import mariadb
 from flask import (Blueprint, abort, current_app, flash, redirect,
-<<<<<<< HEAD
-                   render_template, request, session, url_for)
-
-from .auth import admin_required, login_required
-
-bp = Blueprint("reviews", __name__)
-=======
                    jsonify, render_template, request, session, url_for)
 from werkzeug.datastructures import MultiDict
 
@@ -18,7 +11,6 @@ from .auth import admin_required, login_required
 bp = Blueprint("reviews", __name__)
 # JSON routes for the PHP pages, at the bottom of this file
 api = Blueprint("reviews_api", __name__, url_prefix="/api")
->>>>>>> local-updated
 
 GRADE_OPTIONS = (
     "A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-",
@@ -700,6 +692,50 @@ def save_comment(db, cur, user_id, review_id, body, parent_comment_id=None):
         raise
 
 
+def find_comment_target(cur, review_id, parent_id):
+    """Lock the visible review, and the visible parent comment on it if any.
+
+    Returns None when they exist, otherwise "review" or "parent" for the
+    one that's missing. Shared by new_comment() and the JSON API.
+    """
+    cur.execute(
+        """
+        SELECT r.review_id
+        FROM review AS r
+        JOIN content AS c ON c.content_id = r.review_id
+        WHERE r.review_id = ? AND c.status = 'visible'
+        FOR UPDATE
+        """,
+        (review_id,),
+    )
+    if cur.fetchone() is None:
+        return "review"
+
+    if parent_id is not None:
+        cur.execute(
+            """
+            SELECT c.comment_id
+            FROM comment AS c
+            JOIN content AS content ON content.content_id = c.comment_id
+            WHERE c.comment_id = ? AND c.review_id = ? AND content.status = 'visible'
+            FOR UPDATE
+            """,
+            (parent_id, review_id),
+        )
+        if cur.fetchone() is None:
+            return "parent"
+    return None
+
+
+def comment_body_error(body):
+    """Return an error message for an empty or oversized comment, or None."""
+    if not body:
+        return "Please write a comment."
+    if len(body.encode("utf-8")) > 65535:
+        return "Your comment is too long. Please shorten it."
+    return None
+
+
 @bp.route("/review/<int:review_id>/comment", methods=["GET", "POST"])
 @login_required
 def new_comment(review_id):
@@ -723,41 +759,19 @@ def new_comment(review_id):
     db.autocommit = False
     cur = db.cursor(dictionary=True)
     try:
-        cur.execute(
-            """
-            SELECT r.review_id
-            FROM review AS r
-            JOIN content AS c ON c.content_id = r.review_id
-            WHERE r.review_id = ? AND c.status = 'visible'
-            FOR UPDATE
-            """,
-            (review_id,),
-        )
-        if cur.fetchone() is None:
+        missing = find_comment_target(cur, review_id, parent_id)
+        if missing == "review":
             abort(404)
+        if missing == "parent":
+            abort(404, description="Comment not found.")
 
-        if parent_id is not None:
-            cur.execute(
-                """
-                SELECT c.comment_id
-                FROM comment AS c
-                JOIN content AS content ON content.content_id = c.comment_id
-                WHERE c.comment_id = ? AND c.review_id = ? AND content.status = 'visible'
-                FOR UPDATE
-                """,
-                (parent_id, review_id),
-            )
-            if cur.fetchone() is None:
-                abort(404, description="Comment not found.")
-
+        body_error = comment_body_error(body)
         if not expected_token or not secrets.compare_digest(
             submitted_token.encode("utf-8"), expected_token.encode("utf-8"),
         ):
             error = "Your form expired. Please reload this page and try again."
-        elif not body:
-            error = "Please write a comment."
-        elif len(body.encode("utf-8")) > 65535:
-            error = "Your comment is too long. Please shorten it."
+        elif body_error is not None:
+            error = body_error
         else:
             try:
                 comment_id = save_comment(db, cur, session["user_id"], review_id, body, parent_id)
@@ -874,8 +888,6 @@ def render_review_page(review_id, comment_error=None, comment_body="", parent_co
         vote_error_comment_id=vote_error_comment_id,
         vote_csrf_token=vote_csrf_token,
     )
-<<<<<<< HEAD
-=======
 
 
 # ---------------------------------------------------------------------------
@@ -952,6 +964,60 @@ def api_new_review():
     return jsonify(review_id=review_id), 201
 
 
+@api.route("/reviews/<int:review_id>/comments", methods=["POST"])
+@api_login_required
+def api_new_comment(review_id):
+    """Comment on a review, or reply to a comment with parent_comment_id.
+
+    Uses the same checks and save_comment() as new_comment(). The author is
+    always the logged-in user from the session.
+    """
+    from .app import get_db
+
+    data = json_body()
+    if data is None:
+        return jsonify(errors=["Send a JSON object."]), 415
+
+    parent_id = data.get("parent_comment_id")
+    if parent_id in (None, ""):
+        parent_id = None
+    else:
+        try:
+            parent_id = int(parent_id)
+        except (TypeError, ValueError):
+            parent_id = 0
+        if not 1 <= parent_id <= MAX_ID:
+            return jsonify(errors=["Choose a valid comment to reply to."]), 400
+    body = data.get("body")
+    body = body.strip() if isinstance(body, str) else ""
+    if not 1 <= review_id <= MAX_ID:
+        return jsonify(errors=["That review isn't available."]), 404
+
+    db = get_db()
+    db.autocommit = False
+    cur = db.cursor(dictionary=True)
+    try:
+        missing = find_comment_target(cur, review_id, parent_id)
+        if missing == "review":
+            return jsonify(errors=["That review isn't available."]), 404
+        if missing == "parent":
+            return jsonify(errors=["That comment isn't available to reply to."]), 404
+        error = comment_body_error(body)
+        if error is not None:
+            return jsonify(errors=[error]), 400
+        try:
+            comment_id = save_comment(db, cur, session["user_id"], review_id, body, parent_id)
+        except mariadb.Error:
+            current_app.logger.exception("Failed to save a comment from the API")
+            return jsonify(errors=["We couldn't post your comment. Please try again."]), 500
+    finally:
+        db.rollback()  # releases the FOR UPDATE locks if nothing was saved
+        cur.close()
+        db.close()
+
+    return jsonify(comment_id=comment_id), 201
+
+
 @api.route("/tags")
 def api_tags():
     """Tags for the review form.
@@ -1009,4 +1075,3 @@ def api_tags():
         db.close()
 
     return jsonify(tags=tags)
->>>>>>> local-updated

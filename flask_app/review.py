@@ -391,8 +391,15 @@ def load_open_reports(cur):
     return cur.fetchall()
 
 
-def load_moderated(cur):
-    """Hidden and removed posts, newest first."""
+MODERATED_PAGE_SIZE = 100
+
+
+def load_moderated(cur, requested_page):
+    """One page of hidden and removed posts, newest first."""
+    cur.execute("SELECT COUNT(*) AS total FROM content WHERE status IN ('hidden', 'removed')")
+    total = cur.fetchone()["total"]
+    pages = max(1, (total + MODERATED_PAGE_SIZE - 1) // MODERATED_PAGE_SIZE)
+    page = min(max(1, requested_page), pages)
     cur.execute(
         """
         SELECT content.content_id, content.content_type, content.body,
@@ -403,10 +410,11 @@ def load_moderated(cur):
         LEFT JOIN comment ON comment.comment_id = content.content_id
         WHERE content.status IN ('hidden', 'removed')
         ORDER BY content.content_id DESC
-        LIMIT 100
-        """
+        LIMIT ? OFFSET ?
+        """,
+        (MODERATED_PAGE_SIZE, (page - 1) * MODERATED_PAGE_SIZE),
     )
-    return cur.fetchall()
+    return cur.fetchall(), {"page": page, "pages": pages, "total": total}
 
 
 def moderate_report(db, cur, report_id, action):
@@ -1444,12 +1452,13 @@ def api_admin_reports():
     cur = db.cursor(dictionary=True)
     try:
         reports = load_open_reports(cur)
-        moderated = load_moderated(cur)
+        requested_page = request.args.get("moderated_page", 1, type=int)
+        moderated, pagination = load_moderated(cur, requested_page)
     finally:
         cur.close()
         db.close()
     return jsonify(reports=json_rows(reports), moderated=json_rows(moderated),
-                   reasons=REPORT_REASONS)
+                   moderated_pagination=pagination, reasons=REPORT_REASONS)
 
 
 @api.route("/admin/content/<int:content_id>/restore", methods=["POST"])

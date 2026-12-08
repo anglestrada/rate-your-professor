@@ -102,7 +102,7 @@ def professor_request_error(cur, prof_name):
     cur.execute(
         "SELECT CONCAT(first_name, ' ', last_name) AS name FROM professor"
         " WHERE CONCAT(first_name, ' ', last_name) = ?",
-        (" ".join(prof_name.split()),),
+        (prof_name,),
     )
     professor = cur.fetchone()
     if professor is not None:
@@ -114,7 +114,8 @@ def pending_request_error(cur, kind, prof_name, class_code, prof_id):
     if kind == "professor":
         cur.execute(
             "SELECT 1 FROM submission WHERE status = 'pending'"
-            " AND submission_type = 'professor' AND submitted_prof_name = ?",
+            " AND submission_type = 'professor'"
+            " AND TRIM(REGEXP_REPLACE(submitted_prof_name, '(*UCP)[[:space:]]+', ' ')) = ?",
             (prof_name,),
         )
     else:
@@ -206,6 +207,33 @@ def save_submission(conn, cur, user_id, kind, prof_name, class_code, dept,
     return submission_id
 
 
+def check_and_save_submission(conn, cur, user_id, kind, prof_name, class_code, dept,
+                              prof_id=None, professor_name=None, terms=()):
+    if kind == "professor":
+        # Serialize the check and insert within this database. The request
+        # closes the connection (and releases its advisory lock) in finally.
+        cur.execute(
+            "SELECT GET_LOCK(CONCAT('ryp.', SHA2(CONCAT(DATABASE(), ':professor-request'), 224)), 5)"
+            " AS acquired"
+        )
+        if cur.fetchone()["acquired"] != 1:
+            return None, "Requests are busy. Please try again.", 503
+        # Validation may have opened a snapshot before another request committed.
+        conn.rollback()
+        error = professor_request_error(cur, prof_name)
+    else:
+        error = course_request_error(cur, class_code, prof_id, professor_name)
+
+    if error is None:
+        error = pending_request_error(cur, kind, prof_name, class_code, prof_id)
+    if error is not None:
+        return None, error, 409
+
+    submission_id = save_submission(conn, cur, user_id, kind, prof_name, class_code, dept,
+                                    prof_id=prof_id, terms=terms)
+    return submission_id, None, 201
+
+
 @bp.route("/submit", methods=["GET", "POST"])
 @login_required
 def submit():
@@ -223,22 +251,19 @@ def submit():
             return show_form()
 
         kind = clean("submission_type")
-        prof_name = clean("prof_name")
+        prof_name = " ".join(clean("prof_name").split())
         class_code = clean("class_code")
         dept = clean("dept") or None
 
         error = submission_error(kind, prof_name, class_code, dept,
                                  {d["code"] for d in depts})
-        if error is None and kind == "professor":
-            error = professor_request_error(cur, prof_name)
-        if error is None and kind == "course":
-            error = course_request_error(cur, class_code, None, None)
-        if error is None:
-            error = pending_request_error(cur, kind, prof_name, class_code, None)
         if error is not None:
             return show_form(error)
-
-        save_submission(conn, cur, session["user_id"], kind, prof_name, class_code, dept)
+        _, error, status = check_and_save_submission(
+            conn, cur, session["user_id"], kind, prof_name, class_code, dept,
+        )
+        if error is not None:
+            return show_form(error), 503 if status == 503 else 200
     finally:
         cur.close()
         conn.close()
@@ -275,7 +300,7 @@ def api_submit():
         return value.strip() if isinstance(value, str) else ""
 
     kind = text("submission_type")
-    prof_name = text("prof_name")
+    prof_name = " ".join(text("prof_name").split())
     class_code = text("class_code")
     dept = text("dept") or None
 
@@ -305,17 +330,12 @@ def api_submit():
             if professor is None:
                 return jsonify(error="That professor doesn't exist."), 400
             professor_name = f"{professor['first_name']} {professor['last_name']}"
-        if kind == "course":
-            error = course_request_error(cur, class_code, prof_id, professor_name)
-        else:
-            error = professor_request_error(cur, prof_name)
-        if error is None:
-            error = pending_request_error(cur, kind, prof_name, class_code, prof_id)
+        submission_id, error, status = check_and_save_submission(
+            conn, cur, session["user_id"], kind, prof_name, class_code, dept,
+            prof_id=prof_id, professor_name=professor_name, terms=terms,
+        )
         if error is not None:
-            return jsonify(error=error), 409
-        submission_id = save_submission(conn, cur, session["user_id"],
-                                        kind, prof_name, class_code, dept,
-                                        prof_id=prof_id, terms=terms)
+            return jsonify(error=error), status
     finally:
         cur.close()
         conn.close()

@@ -6,8 +6,13 @@ require_once 'includes/flask.php';
 
 // Who is visiting, checked with Flask's /api/me. require_login() and
 // require_admin() reuse this answer instead of asking Flask again.
+$moderatedPage = filter_input(INPUT_GET, 'moderated_page', FILTER_VALIDATE_INT,
+    ['options' => ['min_range' => 1]]) ?: 1;
+$moderatedPageUrl = 'admin_reports.php?moderated_page=' . $moderatedPage;
+$restorePageUrl = $moderatedPageUrl . '#moderated';
+
 $currentUser = chk_user();
-require_admin('admin_reports.php');
+require_admin($moderatedPageUrl);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $reportId = filter_input(INPUT_POST, 'report_id', FILTER_VALIDATE_INT);
@@ -17,7 +22,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($restoreId && $restoreId > 0) {
         $result = flask_api('POST', '/admin/content/' . $restoreId . '/restore', []);
         if (flask_needs_login($result)) {
-            header('Location: login.php?next=admin_reports.php', true, 303);
+            header('Location: login.php?next=' . urlencode($moderatedPageUrl), true, 303);
             exit;
         }
         if ($result['status'] === 200) {
@@ -32,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'action' => (string)($_POST['action'] ?? ''),
         ]);
         if (flask_needs_login($result)) {
-            header('Location: login.php?next=admin_reports.php', true, 303);
+            header('Location: login.php?next=' . urlencode($moderatedPageUrl), true, 303);
             exit;
         }
         if ($result['status'] === 200) {
@@ -41,17 +46,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash_message(api_errors($result)[0], 'error');
         }
     }
-    header('Location: admin_reports.php', true, 303);
+    header('Location: ' . ($restoreId ? $restorePageUrl : 'admin_reports.php'), true, 303);
     exit;
 }
 
-$result = flask_api('GET', '/admin/reports');
+$result = flask_api('GET', '/admin/reports?moderated_page=' . $moderatedPage);
 if (flask_needs_login($result)) {
-    header('Location: login.php?next=admin_reports.php', true, 303);
+    header('Location: login.php?next=' . urlencode($moderatedPageUrl), true, 303);
     exit;
 }
 $reports = $result['data']['reports'] ?? [];
 $moderated = $result['data']['moderated'] ?? [];
+$pagination = $result['data']['moderated_pagination'] ?? ['page' => 1, 'pages' => 1, 'total' => count($moderated)];
+$moderatedPage = (int)$pagination['page'];
+$restorePageUrl = 'admin_reports.php?moderated_page=' . $moderatedPage . '#moderated';
 $reasons = $result['data']['reasons'] ?? [];
 $error = $result['status'] === 200 ? null : api_errors($result)[0];
 $flash = take_flash_messages();
@@ -125,9 +133,10 @@ function admin_datetime(?string $iso): string
             </div>
         <?php endif; ?>
 
-        <?php if ($error === null && $moderated): ?>
+        <?php if ($error === null): ?>
             <section class="report-section" id="moderated">
-                <h2>Hidden and removed posts (<?= count($moderated) ?>)</h2>
+                <h2>Hidden and removed posts (<?= (int)$pagination['total'] ?>)</h2>
+                <?php if ($moderated): ?>
                 <div class="admin-list">
                     <?php foreach ($moderated as $post): ?>
                         <?php $kind = $post['parent_comment_id'] ? 'Reply' : ucfirst($post['content_type']); ?>
@@ -137,7 +146,7 @@ function admin_datetime(?string $iso): string
                                 · <span class="status-<?= htmlspecialchars($post['status']) ?>"><?= htmlspecialchars($post['status']) ?></span>
                                 · posted <?= htmlspecialchars(admin_datetime($post['created_at'])) ?></p>
                             <blockquote class="quoted-content"><?= nl2br(htmlspecialchars($post['body'])) ?></blockquote>
-                            <form method="POST" action="admin_reports.php" class="admin-actions">
+                            <form method="POST" action="<?= htmlspecialchars($restorePageUrl) ?>" class="admin-actions">
                                 <input type="hidden" name="form_token" value="<?= htmlspecialchars($token) ?>">
                                 <input type="hidden" name="restore_id" value="<?= (int)$post['content_id'] ?>">
                                 <button type="submit" class="button button-secondary">Restore</button>
@@ -145,6 +154,22 @@ function admin_datetime(?string $iso): string
                         </article>
                     <?php endforeach; ?>
                 </div>
+                <?php else: ?>
+                    <p class="empty-state">No hidden or removed posts.</p>
+                <?php endif; ?>
+                <?php if ($pagination['pages'] > 1): ?>
+                    <nav class="pagination" aria-label="Hidden and removed posts pages">
+                        <p class="pagination-summary">Page <?= $moderatedPage ?> of <?= (int)$pagination['pages'] ?></p>
+                        <div class="pagination-links">
+                            <?php if ($moderatedPage > 1): ?>
+                                <a class="page-link" rel="prev" href="admin_reports.php?moderated_page=<?= $moderatedPage - 1 ?>#moderated">Previous</a>
+                            <?php endif; ?>
+                            <?php if ($moderatedPage < $pagination['pages']): ?>
+                                <a class="page-link" rel="next" href="admin_reports.php?moderated_page=<?= $moderatedPage + 1 ?>#moderated">Next</a>
+                            <?php endif; ?>
+                        </div>
+                    </nav>
+                <?php endif; ?>
             </section>
         <?php endif; ?>
     </main>

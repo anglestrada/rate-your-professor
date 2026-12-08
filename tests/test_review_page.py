@@ -262,6 +262,12 @@ class ReviewPageTests(unittest.TestCase):
         })
 
     def new_report_data(self, review_id=5, comment_id=None, **changes):
+        # A user can only have one open report per post
+        self.server.rollback()
+        cur = self.server.cursor()
+        cur.execute("UPDATE report SET resolved_at = NOW() WHERE resolved_at IS NULL")
+        self.server.commit()
+        cur.close()
         with self.client.session_transaction() as session:
             session["user_id"] = 2
             session["username"] = "student2"

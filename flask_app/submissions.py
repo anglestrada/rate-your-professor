@@ -90,6 +90,47 @@ def course_request_error(cur, class_code, prof_id, professor_name):
     return None
 
 
+def find_professor(cur, first_name, last_name):
+    cur.execute(
+        "SELECT prof_id FROM professor WHERE first_name = ? AND last_name = ?",
+        (first_name, last_name),
+    )
+    return cur.fetchone()
+
+
+def professor_request_error(cur, prof_name):
+    cur.execute(
+        "SELECT CONCAT(first_name, ' ', last_name) AS name FROM professor"
+        " WHERE CONCAT(first_name, ' ', last_name) = ?",
+        (" ".join(prof_name.split()),),
+    )
+    professor = cur.fetchone()
+    if professor is not None:
+        return f"{professor['name']} is already on the site."
+    return None
+
+
+def pending_request_error(cur, kind, prof_name, class_code, prof_id):
+    if kind == "professor":
+        cur.execute(
+            "SELECT 1 FROM submission WHERE status = 'pending'"
+            " AND submission_type = 'professor' AND submitted_prof_name = ?",
+            (prof_name,),
+        )
+    else:
+        subject, number = split_class_code(class_code)
+        cur.execute(
+            "SELECT 1 FROM submission WHERE status = 'pending'"
+            " AND submission_type = 'course'"
+            " AND REPLACE(REPLACE(UPPER(submitted_class_code), ' ', ''), '-', '') = ?"
+            " AND submitted_prof_id <=> ?",
+            (subject + number, prof_id),
+        )
+    if cur.fetchone() is not None:
+        return "That request was already sent and is waiting for an admin."
+    return None
+
+
 def departments(cur):
     cur.execute("SELECT dept_id, code, dept_name AS name FROM department ORDER BY code")
     return cur.fetchall()
@@ -188,6 +229,12 @@ def submit():
 
         error = submission_error(kind, prof_name, class_code, dept,
                                  {d["code"] for d in depts})
+        if error is None and kind == "professor":
+            error = professor_request_error(cur, prof_name)
+        if error is None and kind == "course":
+            error = course_request_error(cur, class_code, None, None)
+        if error is None:
+            error = pending_request_error(cur, kind, prof_name, class_code, None)
         if error is not None:
             return show_form(error)
 
@@ -260,8 +307,12 @@ def api_submit():
             professor_name = f"{professor['first_name']} {professor['last_name']}"
         if kind == "course":
             error = course_request_error(cur, class_code, prof_id, professor_name)
-            if error is not None:
-                return jsonify(error=error), 409
+        else:
+            error = professor_request_error(cur, prof_name)
+        if error is None:
+            error = pending_request_error(cur, kind, prof_name, class_code, prof_id)
+        if error is not None:
+            return jsonify(error=error), 409
         submission_id = save_submission(conn, cur, session["user_id"],
                                         kind, prof_name, class_code, dept,
                                         prof_id=prof_id, terms=terms)
@@ -456,14 +507,20 @@ def save_approval(conn, cur, sub, insert, values):
     """Add the professor or course and mark the request approved, together.
 
     Returns ("ok", message) when saved, ("handled", None) if someone else
-    already handled it, or ("error", message) for a course that already
-    exists on a request that doesn't name a professor.
+    already handled it, or ("error", message) for a professor that already
+    exists, or a course that already exists on a request that doesn't name
+    a professor.
     """
     submission_id = sub["submission_id"]
     message = "Request approved and added."
     try:
         if sub["submission_type"] == "course" and sub.get("submitted_prof_id") is not None:
             message = link_course_to_professor(cur, sub, insert, values)
+        elif (sub["submission_type"] == "professor"
+                and find_professor(cur, values["first_name"], values["last_name"]) is not None):
+            conn.rollback()
+            return "error", (f"{values['first_name']} {values['last_name']}"
+                             " is already in the database. Reject this request instead.")
         else:
             cur.execute(*insert)
         cur.execute(

@@ -93,8 +93,7 @@ try {
         $professor = $query->fetch(PDO::FETCH_ASSOC);
 
         if (!$professor) {
-            http_response_code(404);
-            exit("Professor Not Found");
+            show_message_page(404, 'Professor not found', "That professor isn't on the site.");
         }
 
 

@@ -7,7 +7,7 @@
         <div>
             <a href="index.php#departments">Departments</a>
             <a href="courses.php">Courses</a>
-            <a href="#">Community Guidelines</a>
+            <a href="guidelines.php">Community Guidelines</a>
         </div>
     </div>
     <div class="footer-bottom">

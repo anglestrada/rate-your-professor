@@ -59,6 +59,7 @@ if ($csv !== '' && $error === null) {
                 <button type="button" class="button button-primary" id="print-report">Print or save as PDF</button>
                 <input type="search" id="report-filter" placeholder="Filter rows" aria-label="Filter rows">
             </div>
+            <p class="empty-state" id="report-empty" hidden>No rows match.</p>
 
             <?php foreach ($reports as $report): ?>
                 <section class="report-section">
@@ -114,16 +115,25 @@ if ($csv !== '' && $error === null) {
 
             document.getElementById("report-filter").addEventListener("input", function () {
                 var text = this.value.toLowerCase();
-                document.querySelectorAll(".sortable tbody tr").forEach(function (row) {
-                    row.hidden = row.textContent.toLowerCase().indexOf(text) === -1;
+                var shown = 0;
+                document.querySelectorAll(".report-section").forEach(function (section) {
+                    var rows = section.querySelectorAll(".sortable tbody tr");
+                    var matches = 0;
+                    rows.forEach(function (row) {
+                        row.hidden = row.textContent.toLowerCase().indexOf(text) === -1;
+                        if (!row.hidden) { matches++; }
+                    });
+                    section.hidden = rows.length > 0 && matches === 0;
+                    shown += matches;
                 });
+                document.getElementById("report-empty").hidden = shown > 0;
             });
 
             document.querySelectorAll(".sortable th").forEach(function (th) {
                 th.addEventListener("click", function () {
                     var body = th.closest("table").tBodies[0];
                     var column = th.cellIndex;
-                    var down = th.dataset.dir !== "down";
+                    var down = th.dataset.dir ? th.dataset.dir !== "down" : th.classList.contains("num");
                     var rows = Array.from(body.rows);
                     rows.sort(function (a, b) {
                         var x = a.cells[column].textContent.trim();

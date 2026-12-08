@@ -29,7 +29,8 @@ REPORTS = {
                     "Avg difficulty", "Would retake %", "Score"],
         "sql": """
             SELECT s.professor, s.dept, s.num_reviews, s.avg_rating,
-                   s.avg_difficulty, s.pct_would_retake, v.score
+                   s.avg_difficulty, s.pct_would_retake,
+                   IF(s.num_reviews = 0, NULL, v.score)
             FROM professor_rating_summary AS s
             JOIN v_professor_score AS v ON v.prof_id = s.prof_id
             ORDER BY v.score DESC, s.professor

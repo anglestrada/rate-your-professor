@@ -54,7 +54,7 @@ $navReturnTo = in_array($currentPage, ['login.php', 'register.php'], true)
                             <path d="m20 20-4-4"></path>
                         </svg>
                     </span>
-                    <input type="search" name="search" aria-label="Search professors or courses" placeholder="Search professors or courses">
+                    <input type="search" name="search" aria-label="Search professors or courses" placeholder="Search">
                     <button type="submit" class="button button-primary search-button" aria-label="Submit search">Search</button>
                 </form>
             </div>

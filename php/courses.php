@@ -16,8 +16,7 @@ try {
         $query->execute([$course_id]);
         $courses = $query->fetchAll(PDO::FETCH_ASSOC);
         if (empty($courses)) {
-            http_response_code(404);
-            exit("Course not found");
+            show_message_page(404, 'Course not found', "That course isn't on the site.");
         }
     } else {
         /*

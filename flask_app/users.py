@@ -44,7 +44,8 @@ def find_users(q, status):
     params = []
     if q:
         sql += " AND (username LIKE ? OR email LIKE ?)"
-        params += [f"%{q}%", f"%{q}%"]
+        like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        params += [like, like]
     if status:
         sql += " AND user_status = ?"
         params.append(status)

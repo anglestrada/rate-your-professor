@@ -357,6 +357,82 @@ class AdminReportTests(unittest.TestCase):
         self.assertEqual(change["last_name"], "Noether")
         self.assertIn("deleted", data)
 
+    def test_api_no_votes_on_your_own_post(self):
+        self.login(S2)
+        response = self.client.post("/api/reviews/1/votes", json={"value": 1})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.get_json()["errors"], ["You can't vote on your own post."])
+        self.assertEqual(self.query("SELECT COUNT(*) FROM vote WHERE content_id = 1"), [(0,)])
+        self.login(S3)
+        self.addCleanup(self.query, "DELETE FROM vote WHERE content_id = 1")
+        self.assertEqual(self.client.post("/api/reviews/1/votes", json={"value": 1}).status_code, 200)
+
+    def test_api_report_rules(self):
+        self.addCleanup(self.query, "DELETE FROM report WHERE content_id = 1")
+        report = {"review_id": 1, "reason": "spam"}
+        self.login(S2)
+        response = self.client.post("/api/reports", json=report)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.get_json()["errors"], ["You can't report your own post."])
+        self.login(S3)
+        self.assertEqual(self.client.post("/api/reports", json=report).status_code, 201)
+        response = self.client.post("/api/reports", json=report)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM report WHERE content_id = 1"), [(1,)])
+        self.query("UPDATE report SET resolved_at = NOW() WHERE content_id = 1")
+        self.assertEqual(self.client.post("/api/reports", json=report).status_code, 201)
+
+    def test_api_review_length(self):
+        self.login(S4)
+        review = {"teaching_id": 1, "rating": 5, "difficulty": 3, "would_retake": True}
+        for body, message in (("Too short", "Please write at least 10 characters."),
+                              ("x" * 2001, "Your review is too long. Please shorten it.")):
+            response = self.client.post("/api/reviews", json={**review, "body": body})
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.get_json()["errors"], [message])
+        self.assertEqual(self.query("SELECT COUNT(*) FROM content WHERE user_id = 4"), [(1,)])
+
+    def test_api_professor_requests_are_not_repeated(self):
+        self.addCleanup(self.query, "DELETE FROM submission")
+        self.login(S2)
+        request = {"submission_type": "professor", "prof_name": "ada  lovelace"}
+        response = self.client.post("/api/submissions", json=request)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.get_json()["error"], "Ada Lovelace is already on the site.")
+        request["prof_name"] = "Grace Hopper"
+        self.assertEqual(self.client.post("/api/submissions", json=request).status_code, 201)
+        self.login(S3)
+        self.assertEqual(self.client.post("/api/submissions", json=request).status_code, 409)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM submission"), [(1,)])
+
+    def test_api_approving_an_existing_professor_is_refused(self):
+        self.addCleanup(self.query, "DELETE FROM submission")
+        self.query("INSERT INTO submission (submission_id, user_id, submission_type, submitted_prof_name)"
+                   " VALUES (50, 2, 'professor', 'Alan Turing')")
+        self.login(ADMIN)
+        response = self.client.post("/api/admin/submissions/50/approve", json={
+            "first_name": "Alan", "last_name": "Turing", "title": "", "dept_id": 1,
+        })
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM professor WHERE last_name = 'Turing'"), [(1,)])
+        self.assertEqual(self.query("SELECT status FROM submission WHERE submission_id = 50"),
+                         [("pending",)])
+
+    def test_api_restore_hidden_content(self):
+        self.addCleanup(self.query, "UPDATE content SET status = 'hidden' WHERE content_id = 5")
+        self.login(S2)
+        self.assertEqual(self.client.post("/api/admin/content/5/restore", json={}).status_code, 403)
+        self.login(ADMIN)
+        moderated = self.client.get("/api/admin/reports").get_json()["moderated"]
+        self.assertEqual([(post["content_id"], post["status"]) for post in moderated], [(5, "hidden")])
+        self.assertEqual(self.client.post("/api/admin/content/5/restore", json={}).status_code, 200)
+        self.assertEqual(self.query("SELECT status FROM content WHERE content_id = 5"), [("visible",)])
+        self.assertEqual(self.client.post("/api/admin/content/5/restore", json={}).status_code, 404)
+
+    def test_api_users_filter_treats_wildcards_as_text(self):
+        self.login(ADMIN)
+        self.assertEqual(self.client.get("/api/admin/users?q=%25").get_json()["users"], [])
+        self.assertEqual(len(self.client.get("/api/admin/users?q=s").get_json()["users"]), 3)
 
 
 if __name__ == "__main__":

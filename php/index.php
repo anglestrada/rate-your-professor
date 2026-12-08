@@ -23,7 +23,7 @@ try {
     $courses = [];
     if ($search !== '') {
         $profQuery = $dbh->prepare("SELECT p.prof_id, p.first_name, p.last_name, p.title, d.dept_name FROM professor AS p JOIN department AS d ON p.dept_id = d.dept_id WHERE p.first_name LIKE ? OR p.last_name LIKE ? OR CONCAT(p.first_name, ' ', p.last_name) LIKE ? ORDER BY p.last_name, p.first_name");
-        $searchParam = '%' . $search . '%';
+        $searchParam = '%' . addcslashes($search, '\\%_') . '%';
         $profQuery->execute([$searchParam, $searchParam, $searchParam]);
         $professors = $profQuery->fetchAll(PDO::FETCH_ASSOC);
 
@@ -40,7 +40,7 @@ try {
     FROM v_professor_score AS s
     JOIN professor AS p ON s.prof_id = p.prof_id
     JOIN department AS d ON p.dept_id = d.dept_id
-    WHERE s.score IS NOT NULL
+    WHERE s.score IS NOT NULL AND s.review_count > 0
 ";
 
     $leaderboardParams = [];

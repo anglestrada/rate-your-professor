@@ -34,16 +34,22 @@ def logged_in():
     return "user_id" in session
 
 
+REVIEW_MIN_LENGTH = 10
+REVIEW_MAX_LENGTH = 2000
+
+
 def validate_review(form, teaching_ids, tag_ids):
     """Return cleaned values and any form errors before inserting rows."""
     errors = []
     data = {
-        "body": form.get("body", "").strip(),
+        "body": form.get("body", "").replace("\r\n", "\n").strip(),
         "grade": form.get("grade", "").strip() or None,
     }
     if not data["body"]:
         errors.append("Please write a review.")
-    elif len(data["body"].encode("utf-8")) > 65535:
+    elif len(data["body"]) < REVIEW_MIN_LENGTH:
+        errors.append(f"Please write at least {REVIEW_MIN_LENGTH} characters.")
+    elif len(data["body"]) > REVIEW_MAX_LENGTH:
         errors.append("Your review is too long. Please shorten it.")
 
     for field in ("teaching_id", "rating", "difficulty"):
@@ -385,6 +391,32 @@ def load_open_reports(cur):
     return cur.fetchall()
 
 
+MODERATED_PAGE_SIZE = 100
+
+
+def load_moderated(cur, requested_page):
+    """One page of hidden and removed posts, newest first."""
+    cur.execute("SELECT COUNT(*) AS total FROM content WHERE status IN ('hidden', 'removed')")
+    total = cur.fetchone()["total"]
+    pages = max(1, (total + MODERATED_PAGE_SIZE - 1) // MODERATED_PAGE_SIZE)
+    page = min(max(1, requested_page), pages)
+    cur.execute(
+        """
+        SELECT content.content_id, content.content_type, content.body,
+               content.status, content.created_at, author.username AS author,
+               comment.parent_comment_id
+        FROM content
+        JOIN users AS author ON author.user_id = content.user_id
+        LEFT JOIN comment ON comment.comment_id = content.content_id
+        WHERE content.status IN ('hidden', 'removed')
+        ORDER BY content.content_id DESC
+        LIMIT ? OFFSET ?
+        """,
+        (MODERATED_PAGE_SIZE, (page - 1) * MODERATED_PAGE_SIZE),
+    )
+    return cur.fetchall(), {"page": page, "pages": pages, "total": total}
+
+
 def moderate_report(db, cur, report_id, action):
     """Hide, remove or resolve in one transaction.
 
@@ -535,6 +567,24 @@ def report_errors(reason, summary):
     return errors
 
 
+def is_own_post(cur, content_id, user_id):
+    cur.execute("SELECT 1 FROM content WHERE content_id = ? AND user_id = ?", (content_id, user_id))
+    return cur.fetchone() is not None
+
+
+def report_blocked(cur, content_id, user_id):
+    """Why this user can't report this post, or None."""
+    if is_own_post(cur, content_id, user_id):
+        return "You can't report your own post."
+    cur.execute(
+        "SELECT 1 FROM report WHERE content_id = ? AND reporter_id = ? AND resolved_at IS NULL",
+        (content_id, user_id),
+    )
+    if cur.fetchone() is not None:
+        return "You already reported this. An admin will review it."
+    return None
+
+
 def save_report(db, cur, reporter_id, content_id, reason, summary):
     cur.execute(
         "INSERT INTO report (reporter_id, content_id, reason, summary) VALUES (?, ?, ?, ?)",
@@ -579,6 +629,10 @@ def handle_report(review_id, comment_id=None):
                 errors = ["Your form expired. Please reload this page and try again."]
             else:
                 errors = report_errors(reason, summary)
+            if not errors:
+                blocked = report_blocked(
+                    cur, comment_id if comment_id is not None else review_id, session["user_id"])
+                errors = [blocked] if blocked else []
             if errors:
                 status = 400
             else:
@@ -610,6 +664,9 @@ def handle_report(review_id, comment_id=None):
         errors=errors,
         csrf_token=csrf_token,
     ), status
+
+
+OWN_VOTE = "You can't vote on your own post."
 
 
 def save_vote(db, cur, content_id, user_id, value):
@@ -701,6 +758,8 @@ def handle_vote(review_id, comment_id=None):
             error = "Your form expired. Please reload this page and try again."
         elif value not in ("1", "-1"):
             error = "Please choose Upvote or Downvote."
+        elif is_own_post(cur, comment_id if comment_id is not None else review_id, session["user_id"]):
+            error = OWN_VOTE
         else:
             try:
                 content_id = comment_id if comment_id is not None else review_id
@@ -1178,6 +1237,8 @@ def api_vote(review_id):
         missing = find_comment_target(cur, review_id, comment_id)
         if missing is not None:
             return jsonify(errors=["That review or comment isn't available."]), 404
+        if is_own_post(cur, comment_id or review_id, session["user_id"]):
+            return jsonify(errors=[OWN_VOTE]), 403
         try:
             save_vote(db, cur, comment_id or review_id, session["user_id"], int(data["value"]))
         except mariadb.Error:
@@ -1367,6 +1428,9 @@ def api_report():
         errors = report_errors(reason, summary)
         if errors:
             return jsonify(errors=errors), 400
+        blocked = report_blocked(cur, comment_id or review_id, session["user_id"])
+        if blocked is not None:
+            return jsonify(errors=[blocked]), 409
         try:
             save_report(db, cur, session["user_id"], comment_id or review_id, reason, summary)
         except mariadb.Error:
@@ -1388,10 +1452,39 @@ def api_admin_reports():
     cur = db.cursor(dictionary=True)
     try:
         reports = load_open_reports(cur)
+        requested_page = request.args.get("moderated_page", 1, type=int)
+        moderated, pagination = load_moderated(cur, requested_page)
     finally:
         cur.close()
         db.close()
-    return jsonify(reports=json_rows(reports), reasons=REPORT_REASONS)
+    return jsonify(reports=json_rows(reports), moderated=json_rows(moderated),
+                   moderated_pagination=pagination, reasons=REPORT_REASONS)
+
+
+@api.route("/admin/content/<int:content_id>/restore", methods=["POST"])
+@api_admin_required
+def api_restore_content(content_id):
+    from .app import get_db
+
+    if not api_id_ok(content_id):
+        return jsonify(error="That post doesn't exist."), 404
+
+    db = get_db()
+    cur = db.cursor()
+    try:
+        cur.execute(
+            "UPDATE content SET status = 'visible'"
+            " WHERE content_id = ? AND status IN ('hidden', 'removed')",
+            (content_id,),
+        )
+        restored = cur.rowcount == 1
+        db.commit()
+    finally:
+        cur.close()
+        db.close()
+    if not restored:
+        return jsonify(error="That post isn't hidden or removed."), 404
+    return jsonify(message="Post restored.")
 
 
 @api.route("/admin/reports/<int:report_id>/resolve", methods=["POST"])

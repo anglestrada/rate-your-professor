@@ -89,11 +89,16 @@ function review_date(?string $iso): string
 }
 
 // Upvote / score / downvote. Logged-out visitors get links to log in.
-function vote_controls(array $item, ?int $commentId, ?array $currentUser, string $token, string $pageUrl): string
+function vote_controls(array $item, ?int $commentId, ?array $currentUser, string $token, string $pageUrl, bool $own = false): string
 {
     $score = (int)$item['score'];
     $mine = (int)$item['user_vote'];
     $label = $commentId === null ? 'review' : 'comment';
+
+    if ($own) {
+        return '<div class="vote-controls"><span class="vote-score" title="Votes on your ' . $label . '">'
+            . $score . '</span></div>';
+    }
 
     if ($currentUser === null) {
         $login = htmlspecialchars('login.php?next=' . urlencode($pageUrl));
@@ -134,7 +139,8 @@ function show_comments(array $children, int $parentId, array $ctx): void
     foreach ($children[$parentId] ?? [] as $comment) {
         $commentId = (int)$comment['comment_id'];
         $username = $comment['username'];
-        $report = '<a class="reply-button reply-secondary" href="report.php?review=' . $ctx['review_id']
+        $own = $ctx['user'] !== null && $ctx['user']['username'] === $username;
+        $report = $own ? '' : '<a class="reply-button reply-secondary" href="report.php?review=' . $ctx['review_id']
             . '&amp;comment=' . $commentId . '">Report</a>';
 
         echo '<div class="review-comment" id="comment-' . $commentId . '">';
@@ -147,7 +153,7 @@ function show_comments(array $children, int $parentId, array $ctx): void
         echo vote_error_html($ctx['vote_error'], $commentId);
         echo '<div class="comment-footer">';
         echo reply_box($ctx['reply_page'], $ctx['review_id'], $commentId, $report);
-        echo vote_controls($comment, $commentId, $ctx['user'], $ctx['token'], $ctx['url']);
+        echo vote_controls($comment, $commentId, $ctx['user'], $ctx['token'], $ctx['url'], $own);
         echo '</div>';
 
         if (!empty($children[$commentId])) {
@@ -229,10 +235,11 @@ $professorName = $review['first_name'] . ' ' . $review['last_name'];
                     <?php if ($isOwner): ?>
                         <a class="reply-button reply-secondary" href="edit_review.php?id=<?= (int)$review['review_id'] ?>">Edit</a>
                         <a class="reply-button reply-danger" href="delete_review.php?id=<?= (int)$review['review_id'] ?>">Delete</a>
+                    <?php else: ?>
+                        <a class="reply-button reply-secondary" href="report.php?review=<?= (int)$review['review_id'] ?>">Report</a>
                     <?php endif; ?>
-                    <a class="reply-button reply-secondary" href="report.php?review=<?= (int)$review['review_id'] ?>">Report</a>
                 </div>
-                <?= vote_controls($review, null, $currentUser, $pageToken, $pageUrl) ?>
+                <?= vote_controls($review, null, $currentUser, $pageToken, $pageUrl, $isOwner) ?>
             </div>
             <?= vote_error_html($voteError, null) ?>
         </article>

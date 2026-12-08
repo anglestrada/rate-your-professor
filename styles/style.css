@@ -1095,3 +1095,39 @@ dialog.notice-dialog[open]:not(:modal) { position: fixed; top: 10vh; z-index: 10
 @media (max-width: 760px) {
     .profile-actions { width: 100%; }
 }
+
+.comment-avatar { background: var(--blue); }
+
+/* Radio buttons on the request form */
+.auth-card .choice-group label { flex-direction: row; align-items: center; gap: 6px; font-weight: 500; }
+.auth-card .choice-group input[type="radio"] { min-height: 0; width: auto; margin: 0; padding: 0; }
+
+/* Shadow on the edge of a table that scrolls sideways */
+.admin-table-wrap,
+#leaderboard .leaderboard-scroll {
+    background:
+        linear-gradient(to right, #fff 40%, rgba(255, 255, 255, 0)) left center,
+        linear-gradient(to left, #fff 40%, rgba(255, 255, 255, 0)) right center,
+        linear-gradient(to right, rgba(7, 31, 69, .3), rgba(7, 31, 69, 0)) left center,
+        linear-gradient(to left, rgba(7, 31, 69, .3), rgba(7, 31, 69, 0)) right center;
+    background-repeat: no-repeat;
+    background-size: 60px 100%, 60px 100%, 22px 100%, 22px 100%;
+    background-attachment: local, local, scroll, scroll;
+}
+
+.admin-bar-inner {
+    background:
+        linear-gradient(to right, var(--navy) 40%, rgba(7, 31, 69, 0)) left center,
+        linear-gradient(to left, var(--navy) 40%, rgba(7, 31, 69, 0)) right center,
+        linear-gradient(to right, rgba(255, 255, 255, .4), rgba(255, 255, 255, 0)) left center,
+        linear-gradient(to left, rgba(255, 255, 255, .4), rgba(255, 255, 255, 0)) right center;
+    background-repeat: no-repeat;
+    background-size: 60px 100%, 60px 100%, 22px 100%, 22px 100%;
+    background-attachment: local, local, scroll, scroll;
+}
+
+#moderated { margin-top: 40px; }
+
+.guidelines h2 { margin: 26px 0 8px; font-size: 20px; color: var(--navy); }
+.guidelines ul { margin: 0; padding-left: 20px; line-height: 1.7; }
+.guidelines p { line-height: 1.6; }

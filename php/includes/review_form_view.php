@@ -82,7 +82,7 @@ $reviewForm = ($reviewForm ?? []) + [
             </div>
 
             <label for="body">Your review</label>
-            <textarea id="body" name="body" rows="6" maxlength="65535" required><?= htmlspecialchars($reviewValues['body']) ?></textarea>
+            <textarea id="body" name="body" rows="6" minlength="10" maxlength="2000" required><?= htmlspecialchars($reviewValues['body']) ?></textarea>
 
             <div class="form-row">
                 <div>

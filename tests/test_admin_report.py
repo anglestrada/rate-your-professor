@@ -2,6 +2,8 @@ import os
 from pathlib import Path
 import re
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -357,6 +359,150 @@ class AdminReportTests(unittest.TestCase):
         self.assertEqual(change["last_name"], "Noether")
         self.assertIn("deleted", data)
 
+    def test_api_no_votes_on_your_own_post(self):
+        self.login(S2)
+        response = self.client.post("/api/reviews/1/votes", json={"value": 1})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.get_json()["errors"], ["You can't vote on your own post."])
+        self.assertEqual(self.query("SELECT COUNT(*) FROM vote WHERE content_id = 1"), [(0,)])
+        self.login(S3)
+        self.addCleanup(self.query, "DELETE FROM vote WHERE content_id = 1")
+        self.assertEqual(self.client.post("/api/reviews/1/votes", json={"value": 1}).status_code, 200)
+
+    def test_api_report_rules(self):
+        self.addCleanup(self.query, "DELETE FROM report WHERE content_id = 1")
+        report = {"review_id": 1, "reason": "spam"}
+        self.login(S2)
+        response = self.client.post("/api/reports", json=report)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.get_json()["errors"], ["You can't report your own post."])
+        self.login(S3)
+        self.assertEqual(self.client.post("/api/reports", json=report).status_code, 201)
+        response = self.client.post("/api/reports", json=report)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM report WHERE content_id = 1"), [(1,)])
+        self.query("UPDATE report SET resolved_at = NOW() WHERE content_id = 1")
+        self.assertEqual(self.client.post("/api/reports", json=report).status_code, 201)
+
+    def test_api_review_length(self):
+        self.login(S4)
+        review = {"teaching_id": 1, "rating": 5, "difficulty": 3, "would_retake": True}
+        for body, message in (("Too short", "Please write at least 10 characters."),
+                              ("x" * 2001, "Your review is too long. Please shorten it.")):
+            response = self.client.post("/api/reviews", json={**review, "body": body})
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.get_json()["errors"], [message])
+        self.assertEqual(self.query("SELECT COUNT(*) FROM content WHERE user_id = 4"), [(1,)])
+
+    def test_api_professor_requests_are_not_repeated(self):
+        self.addCleanup(self.query, "DELETE FROM submission")
+        self.login(S2)
+        request = {"submission_type": "professor", "prof_name": "ada  lovelace"}
+        response = self.client.post("/api/submissions", json=request)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.get_json()["error"], "Ada Lovelace is already on the site.")
+        request["prof_name"] = "Grace  Hopper"
+        self.assertEqual(self.client.post("/api/submissions", json=request).status_code, 201)
+        self.assertEqual(self.query("SELECT submitted_prof_name FROM submission"), [("Grace Hopper",)])
+        self.login(S3)
+        request["prof_name"] = "grace hopper"
+        self.assertEqual(self.client.post("/api/submissions", json=request).status_code, 409)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM submission"), [(1,)])
+
+    def test_legacy_professor_request_blocks_spacing_variants(self):
+        self.addCleanup(self.query, "DELETE FROM submission")
+        self.query("INSERT INTO submission (user_id, submission_type, submitted_prof_name)"
+                   " VALUES (2, 'professor', ?)", ("Grace\u00a0\tHopper",))
+        self.login(S3)
+        payload = {"submission_type": "professor", "prof_name": "Grace Hopper"}
+        self.assertEqual(self.client.post("/api/submissions", json=payload).status_code, 409)
+        response = self.client.post("/submit", data=payload)
+        self.assertIn("That request was already sent", response.get_data(as_text=True))
+        self.assertEqual(self.query("SELECT COUNT(*) FROM submission"), [(1,)])
+
+    def test_api_concurrent_professor_requests_only_save_once(self):
+        from flask_app import submissions
+
+        self.addCleanup(self.query, "DELETE FROM submission")
+        clients = [self.app.test_client(), self.app.test_client()]
+        for client, user_id in zip(clients, (S2, S3)):
+            with client.session_transaction() as session:
+                session["user_id"] = user_id
+        payload = {"submission_type": "professor", "prof_name": "Katherine Johnson"}
+        ready = Barrier(2, timeout=5)
+        original = submissions.check_and_save_submission
+
+        def start_together(*args, **kwargs):
+            # Both requests have already read validation data in their own transaction.
+            ready.wait()
+            return original(*args, **kwargs)
+
+        def submit(client):
+            return client.post("/api/submissions", json=payload).status_code
+
+        with patch.object(submissions, "check_and_save_submission", start_together):
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                self.assertEqual(sorted(workers.map(submit, clients)), [201, 409])
+        self.assertEqual(self.query("SELECT submitted_prof_name FROM submission"),
+                         [("Katherine Johnson",)])
+
+    def test_api_approving_an_existing_professor_is_refused(self):
+        self.addCleanup(self.query, "DELETE FROM submission")
+        self.query("INSERT INTO submission (submission_id, user_id, submission_type, submitted_prof_name)"
+                   " VALUES (50, 2, 'professor', 'Alan Turing')")
+        self.login(ADMIN)
+        response = self.client.post("/api/admin/submissions/50/approve", json={
+            "first_name": "Alan", "last_name": "Turing", "title": "", "dept_id": 1,
+        })
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM professor WHERE last_name = 'Turing'"), [(1,)])
+        self.assertEqual(self.query("SELECT status FROM submission WHERE submission_id = 50"),
+                         [("pending",)])
+
+    def test_api_restore_hidden_content(self):
+        self.addCleanup(self.query, "UPDATE content SET status = 'hidden' WHERE content_id = 5")
+        self.login(S2)
+        self.assertEqual(self.client.post("/api/admin/content/5/restore", json={}).status_code, 403)
+        self.login(ADMIN)
+        moderated = self.client.get("/api/admin/reports").get_json()["moderated"]
+        self.assertEqual([(post["content_id"], post["status"]) for post in moderated], [(5, "hidden")])
+        self.assertEqual(self.client.post("/api/admin/content/5/restore", json={}).status_code, 200)
+        self.assertEqual(self.query("SELECT status FROM content WHERE content_id = 5"), [("visible",)])
+        self.assertEqual(self.client.post("/api/admin/content/5/restore", json={}).status_code, 404)
+
+    def test_api_restore_queue_paginates_and_clamps_after_restore(self):
+        self.addCleanup(self.query, "DELETE FROM deleted_content WHERE content_id >= 10000")
+        self.addCleanup(self.query, "DELETE FROM content WHERE content_id >= 10000")
+        self.addCleanup(self.query, "UPDATE content SET status = 'hidden' WHERE content_id = 5")
+        cur = self.server.cursor()
+        try:
+            ids = range(10000, 10100)
+            cur.executemany(
+                "INSERT INTO content (content_id, user_id, content_type, body, status)"
+                " VALUES (?, 2, 'comment', 'Moderated comment', 'removed')",
+                [(post_id,) for post_id in ids],
+            )
+            cur.executemany("INSERT INTO comment VALUES (?, 1, NULL)", [(post_id,) for post_id in ids])
+        finally:
+            cur.close()
+
+        self.login(ADMIN)
+        url = "/api/admin/reports"
+        first = self.client.get(url).get_json()
+        self.assertEqual(first["moderated_pagination"], {"page": 1, "pages": 2, "total": 101})
+        self.assertEqual([p["content_id"] for p in first["moderated"]], list(reversed(ids)))
+        second = self.client.get(url + "?moderated_page=2").get_json()
+        self.assertEqual(second["moderated_pagination"], {"page": 2, "pages": 2, "total": 101})
+        self.assertEqual([p["content_id"] for p in second["moderated"]], [5])
+        self.assertEqual(self.client.post("/api/admin/content/5/restore", json={}).status_code, 200)
+        clamped = self.client.get(url + "?moderated_page=2").get_json()
+        self.assertEqual(clamped["moderated_pagination"], {"page": 1, "pages": 1, "total": 100})
+        self.assertEqual(len(clamped["moderated"]), 100)
+
+    def test_api_users_filter_treats_wildcards_as_text(self):
+        self.login(ADMIN)
+        self.assertEqual(self.client.get("/api/admin/users?q=%25").get_json()["users"], [])
+        self.assertEqual(len(self.client.get("/api/admin/users?q=s").get_json()["users"]), 3)
 
 
 if __name__ == "__main__":

@@ -59,8 +59,7 @@ try {
         $professors = $query->fetchAll(PDO::FETCH_ASSOC);
 
         if (!$professors) {
-            http_response_code(404);
-            exit("No professors found for this department");
+            show_message_page(404, 'Department not found', 'No professors are listed for that department.');
         }
     }
 } catch (PDOException $e) {
